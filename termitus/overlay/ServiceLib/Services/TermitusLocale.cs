@@ -24,6 +24,10 @@ public sealed partial class TermitusLocale
 
     private static string S(string ru, string en) => IsEn() ? en : ru;
 
+    public string Disconnecting => S("Отключаемся…", "Disconnecting…");
+    public string SearchServers => S("Найти страну или сервер", "Find a country or server");
+    public string NoServersFound => S("Ничего не найдено. Измените запрос — все серверы остаются в списке.", "No matches. Change your search — all servers are still available.");
+
     // Greeting / first run
     public string Hello => S("Привет!", "Hi!");
     public string FirstRunTitle => S("Вставьте ссылку-подписку", "Paste your subscription link");
@@ -226,6 +230,10 @@ public sealed partial class TermitusLocale
     // Sidebar
     public string NavHome => S("Главная", "Home");
     public string NavServers => S("Серверы", "Servers");
+    public string NavStats => S("Статистика", "Statistics");
+    public string NavRouting => S("Маршрутизация", "Routing");
+    public string StatsOffline => S("Подключитесь к TER, чтобы увидеть скорость, пинг и график текущего соединения.", "Connect to TER to see speed, ping and the current connection chart.");
+    public string StatsLiveHint => S("Показатели текущего соединения. История трафика по приложениям пока недоступна.", "Current connection measurements. Per-app traffic history is not available yet.");
     public string NavSettings => S("Настройки", "Settings");
     public string NavSupport => S("Поддержка", "Support");
     public string NavAdvanced => S("Для опытных", "Advanced");
@@ -296,7 +304,7 @@ public sealed partial class TermitusLocale
     public string ChatPlaceholder => S("Сообщение…", "Message…");
     public string Send => S("Отправить", "Send");
     public string ChatSending => S("отправляется…", "sending…");
-    public string ChatSendFailed => S("Не отправилось — проверьте интернет и попробуйте ещё раз.", "Not sent — check your connection and try again.");
+    public string ChatSendFailed => S("Ответ сервера не получен. Сообщение могло дойти — проверьте переписку перед повтором.", "No server confirmation. Your message may have arrived — check the conversation before retrying.");
     public string ChatTooLong(int max) => S($"Слишком длинное сообщение (больше {max} символов).", $"The message is too long (over {max} characters).");
     public string ChatOperator => S("Поддержка TER", "TER support");
     public string ChatOrBot => S("Удобнее в Telegram? Напишите в бот", "Prefer Telegram? Message our bot");
@@ -356,7 +364,7 @@ public sealed partial class TermitusLocale
     public string TopUp => S("Пополнить", "Top up");
     public string TipTopUp => S("Откроется страница пополнения баланса", "Opens the balance top-up page");
     public string DevicesOf(int used, int allowed) => S($"{used} из {allowed}", $"{used} of {allowed}");
-    public string DevicesHint => S("Новое устройство добавляется в Telegram-боте.", "Add a new device in our Telegram bot.");
+    public string DevicesHint => S("Добавить устройство и изменить его права можно с управляющего устройства владельца.", "The owner can add devices and change their permissions from a managing device.");
     public string DeviceInactive => S("не активно", "inactive");
     public string UpdatedAt(string when) => S($"Обновлено: {when}", $"Updated: {when}");
     public string Never => S("ещё не обновлялось", "never");

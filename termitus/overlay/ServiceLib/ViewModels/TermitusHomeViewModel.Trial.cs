@@ -128,96 +128,227 @@ public partial class TermitusHomeViewModel
             TrialBindBusy = true;
             TrialBindStatus = Loc.TrialBindStarting;
         });
-        TermitusPollOutcome outcome = new(TermitusPollKind.Failed);
         try
         {
-            var start = await TermitusLogin.StartAsync(cts.Token, code);
-            if (start.Kind == TermitusLoginStartKind.Unavailable)
+            var pending = TermitusHandoverStore.Load();
+            if (pending != null && pending.TrialIdentity != TermitusHandoverStore.Identity(code))
             {
-                OnUi(() => TrialBindStatus = Loc.LoginUnavailable);
+                TermitusHandoverStore.Clear();
+                pending = null;
+            }
+            if (pending == null)
+            {
+                var original = await CurrentSubAsync();
+                if (original == null) return;
+                var start = await TermitusLogin.StartAsync(cts.Token, code, trialHandover: true);
+                if (start.Session is not { TrialHandover: true } session)
+                {
+                    OnUi(() => TrialBindStatus = start.Kind == TermitusLoginStartKind.Offline ? Loc.LoginOffline : Loc.LoginUnavailable);
+                    return; // Old servers remain live; never open a bot that cannot negotiate grace.
+                }
+                pending = new(session.Code, session.BotUrl, session.Deadline, session.PollInterval,
+                    session.PollVerifier!, original.Id, _config.IndexId, TrialIdentity: TermitusHandoverStore.Identity(code));
+                TermitusHandoverStore.Save(pending); // Persistence must succeed before Telegram opens.
+            }
+            // A pending operation belongs to an existing local trial, never a later account.
+            if (!(await AppManager.Instance.SubItems()).Any(s => s.Id == pending.OriginalSubId))
+            {
+                OnUi(() => TrialBindStatus = Loc.LoginFailed);
                 return;
             }
-            if (start.Kind == TermitusLoginStartKind.Offline || start.Session == null)
+            if (pending.SubscriptionUrl == null)
             {
-                OnUi(() => TrialBindStatus = Loc.LoginOffline);
+                // Local countdown expiry is not evidence that an approved login
+                // vanished. Recover once with the ORIGINAL proof after restart;
+                // never silently mint another device on an ambiguous timeout.
+                var localExpired = pending.Session.IsExpired(DateTimeOffset.UtcNow);
+                TermitusPollOutcome outcome;
+                if (localExpired)
+                    outcome = await TermitusLogin.PollAsync(pending.Session, cts.Token);
+                else
+                {
+                    TermitusHttp.OpenUrl(pending.BotUrl);
+                    OnUi(() => TrialBindStatus = Loc.TrialBindWaiting);
+                    outcome = await TermitusLogin.WaitForConfirmationAsync(pending.Session,
+                        ct => TermitusLogin.PollAsync(pending.Session, ct), Task.Delay,
+                        () => DateTimeOffset.UtcNow, cts.Token);
+                }
+                if (localExpired && outcome.Kind is (TermitusPollKind.Expired or TermitusPollKind.Declined or TermitusPollKind.Used))
+                    TermitusHandoverStore.Clear();
+                if (outcome.Kind != TermitusPollKind.Ok || outcome.SubscriptionUrl == null
+                    || (outcome.TrialAttached && outcome.TrialHandover?.State is not ("pending" or "completed")))
+                {
+                    OnUi(() => TrialBindStatus = Loc.LoginFailed);
+                    return;
+                }
+                cts.Token.ThrowIfCancellationRequested();
+                pending = pending with { SubscriptionUrl = outcome.SubscriptionUrl, Handover = outcome.TrialHandover,
+                    TrialAttached = outcome.TrialAttached, TrialNote = outcome.TrialNote };
+                TermitusHandoverStore.Save(pending);
+            }
+            _main.StatusBarViewModel.ShowHideWindowRequested.Publish(true);
+            OnUi(() => TrialBindStatus = Loc.Importing);
+            // No old subscription is removed, even after success. Grace/expiry is server-owned.
+            SetBusy(true);
+            var target = await TermitusTargetImport.StageAsync(_config, pending.SubscriptionUrl!, _connected,
+                TermitusLogin.EmptySubscriptionRetries, wait => Task.Delay(wait, cts.Token), reuseStagedTarget: true);
+            cts.Token.ThrowIfCancellationRequested();
+            if (target.Count == 0)
+            {
+                OnUi(() => TrialBindStatus = Loc.ImportNoServers);
                 return;
             }
-            var session = start.Session;
-            TermitusHttp.OpenUrl(session.BotUrl);
-            OnUi(() => TrialBindStatus = Loc.TrialBindWaiting);
-            outcome = await TermitusLogin.WaitForConfirmationAsync(
-                session,
-                ct => TermitusLogin.PollAsync(session, ct),
-                Task.Delay,
-                () => DateTimeOffset.UtcNow,
-                cts.Token);
+            // Existing real-delay tests use a separate test core; the old live
+            // tunnel remains up while we choose a replacement that answers.
+            await TestAllAsync();
+            cts.Token.ThrowIfCancellationRequested();
+            var chosen = target.Where(p => _delays.TryGetValue(p.IndexId, out var ms) && ms > 0)
+                .OrderBy(p => _delays[p.IndexId]).FirstOrDefault();
+            if (chosen == null)
+            {
+                OnUi(() => TrialBindStatus = Loc.NoServerResponds);
+                return;
+            }
+            var oldIndex = pending.OriginalIndexId.IsNotEmpty()
+                && await AppManager.Instance.GetProfileItem(pending.OriginalIndexId) != null
+                ? pending.OriginalIndexId : _config.IndexId;
+            var wasConnected = _connected;
+            try
+            {
+                await ConfigHandler.SetDefaultServerIndex(_config, chosen.IndexId);
+                // A negotiated handover must prove the NEW core can pass traffic before ACK.
+                // An idle client requires the ordinary explicit Connect action. Do not
+                // use its global auto-picker here: it could select the old trial again.
+                if (!wasConnected)
+                {
+                    OnUi(() => TrialBindStatus = Loc.TapToConnect);
+                    return;
+                }
+                await _main.Reload();
+                await Task.Delay(500, cts.Token);
+                var core = CoreManager.Instance;
+                var running = core.TermitusCoreRunFor(chosen.IndexId);
+                if (!_connected || _config.IndexId != chosen.IndexId || running == null
+                    || !await ProbeTunnelAsync() || !_connected || _config.IndexId != chosen.IndexId
+                    || !core.TermitusCoreRunMatches(chosen.IndexId, running.Value))
+                    throw new InvalidOperationException("Replacement tunnel unavailable");
+            }
+            catch
+            {
+                await ConfigHandler.SetDefaultServerIndex(_config, oldIndex);
+                if (wasConnected && _connected) await _main.Reload();
+                else await DisconnectAsync();
+                throw;
+            }
+            await CompleteApprovedHandoverAsync(pending, cts.Token);
         }
-        catch (OperationCanceledException)
-        {
-            OnUi(() => TrialBindStatus = string.Empty);
-            return;
-        }
+        catch (OperationCanceledException) { OnUi(() => TrialBindStatus = string.Empty); }
         catch (Exception ex)
         {
-            Logging.SaveLog($"{_tag}: trial bind failed ({ex.GetType().Name})");
+            Logging.SaveLog($"{_tag}: trial handover failed ({ex.GetType().Name})");
+            OnUi(() => TrialBindStatus = Loc.LoginFailed);
         }
         finally
         {
             _loginCts = null;
+            SetBusy(false);
             OnUi(() => TrialBindBusy = false);
+            await RefreshStateAsync();
         }
+    }
 
-        if (outcome.Kind != TermitusPollKind.Ok || outcome.SubscriptionUrl is not { } url)
-        {
-            var msg = outcome.Kind switch
-            {
-                TermitusPollKind.Expired => Loc.LoginExpired,
-                TermitusPollKind.Declined => Loc.LoginDeclined,
-                TermitusPollKind.Used => Loc.LoginUsed,
-                _ => Loc.LoginFailed,
-            };
-            OnUi(() => TrialBindStatus = msg);
-            return;
-        }
-
-        // Confirmed. The guest trial device is revoked by the server: swap to the new per-device subscription of the REAL account
-        // exactly like a normal login (old subscription + servers out, new one imported, cache and account refreshed).
-        _main.StatusBarViewModel.ShowHideWindowRequested.Publish(true);
-        OnUi(() => TrialBindStatus = Loc.Importing);
+    // Only the ordinary explicit Connect path calls this. It never imports, opens
+    // Telegram, creates a new login, or restarts a core.
+    private async Task ResumeApprovedHandoverAfterConnectAsync()
+    {
+        if (_loginCts != null || TrialBindBusy) return;
+        var pending = TermitusHandoverStore.Load();
+        if (pending?.SubscriptionUrl == null || (pending.TrialAttached && pending.Handover?.State is not ("pending" or "completed"))
+            || string.IsNullOrEmpty(TermitusSettings.TrialCode)
+            || pending.TrialIdentity != TermitusHandoverStore.Identity(TermitusSettings.TrialCode)) return;
+        var subs = await AppManager.Instance.SubItems();
+        if (!subs.Any(s => s.Id == pending.OriginalSubId)) return;
+        var target = subs.FirstOrDefault(s => s.Url == pending.SubscriptionUrl);
+        var selected = await AppManager.Instance.GetProfileItem(_config.IndexId);
+        if (!TermitusHandoverResume.Eligible(pending, TermitusSettings.TrialCode,
+                subs.Any(s => s.Id == pending.OriginalSubId), target?.Id, target?.Url, selected?.Subid)) return;
+        var core = CoreManager.Instance;
+        var id = selected.IndexId;
+        var run = core.TermitusCoreRunFor(id);
+        if (!_connected || run == null) return;
+        using var cts = new CancellationTokenSource();
+        _loginCts = cts;
+        SetBusy(true);
+        OnUi(() => TrialBindBusy = true);
         try
         {
-            if (_connected)
-            {
-                await DisconnectAsync();
-            }
-            var subs = await AppManager.Instance.SubItems() ?? [];
-            foreach (var sub in subs)
-            {
-                await ConfigHandler.DeleteSubItem(_config, sub.Id);
-            }
-            if (_config.IndexId.IsNotEmpty() && await AppManager.Instance.GetProfileItem(_config.IndexId) == null)
-            {
-                _config.IndexId = string.Empty;
-            }
-            await ConfigHandler.SaveConfig(_config);
-            await TermitusAccount.ClearCacheAsync();
-            Acct2Reset();
-            _renewUrl = null;
-            _topupUrl = null;
+            if (!await ProbeTunnelAsync() || !_connected || _config.IndexId != id
+                || !core.TermitusCoreRunMatches(id, run.Value)) return;
+            // Re-read durable approval and ownership after the network probe.
+            var current = TermitusHandoverStore.Load();
+            var now = await AppManager.Instance.GetProfileItem(id);
+            var owner = (await AppManager.Instance.SubItems()).FirstOrDefault(s => s.Id == target.Id);
+            if (current != pending || !TermitusHandoverResume.Eligible(current, TermitusSettings.TrialCode,
+                (await AppManager.Instance.SubItems()).Any(s => s.Id == pending.OriginalSubId),
+                owner?.Id, owner?.Url, now?.Subid) || !_connected || _config.IndexId != id
+                || !core.TermitusCoreRunMatches(id, run.Value)) return;
+            await CompleteApprovedHandoverAsync(pending, cts.Token);
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            Logging.SaveLog($"{_tag}: trial bind swap failed ({ex.GetType().Name})");
+            Logging.SaveLog($"{_tag}: pending handover resume failed ({ex.GetType().Name})");
+            OnUi(() => TrialBindStatus = Loc.LoginOffline);
         }
-        var ok = await ImportUrlAsync(url, fromLogin: true);
-        if (ShouldClearTrial(outcome.TrialAttached, outcome.TrialNote))
+        finally
         {
-            ClearTrialState();
+            _loginCts = null;
+            SetBusy(false);
+            OnUi(() => TrialBindBusy = false);
         }
-        var line = BindResultLine(Loc, outcome.TrialAttached, outcome.TrialNote);
-        Logging.SaveLog($"{_tag}: trial bind -> {(outcome.TrialAttached ? "attached" : outcome.TrialNote ?? "no trial info")}, import {(ok ? "ok" : "failed")}");
-        NoticeManager.Instance.Enqueue(line);
-        OnUi(() => TrialBindStatus = string.Empty);
+    }
+
+    private async Task CompleteApprovedHandoverAsync(TermitusPendingHandover pending, CancellationToken token)
+    {
+            // Errors / lost ACK responses preserve proof, replacement, and cached old profiles.
+            var id = _config.IndexId;
+            var core = CoreManager.Instance;
+            var generation = core.TermitusCoreRunFor(id);
+            var acknowledgement = await TermitusHandoverResume.AcknowledgeCurrentAsync(
+                () => pending.TrialAttached ? TermitusLogin.AcknowledgeAsync(pending.Session, token)
+                    : Task.FromResult(TermitusHandoverAck.Completed), async () =>
+                {
+                    var subs = await AppManager.Instance.SubItems();
+                    var owner = subs.FirstOrDefault(s => s.Url == pending.SubscriptionUrl);
+                    var profile = await AppManager.Instance.GetProfileItem(id);
+                    return TermitusHandoverStore.Load() == pending
+                        && TermitusHandoverResume.Eligible(pending, TermitusSettings.TrialCode,
+                            subs.Any(s => s.Id == pending.OriginalSubId), owner?.Id, owner?.Url, profile?.Subid)
+                        && _connected && _config.IndexId == id && generation != null
+                        && core.TermitusCoreRunMatches(id, generation.Value);
+                });
+            if (acknowledgement == null) return; // stale response cannot clear another account's state
+            if (acknowledgement == TermitusHandoverAck.Retry)
+            {
+                OnUi(() => TrialBindStatus = Loc.LoginOffline);
+                return;
+            }
+            // Aborted means the collection deadline passed. Guest credentials
+            // survive only until their original expiry; never claim ACK succeeded.
+            TermitusHandoverStore.Clear();
+            if (ShouldClearTrial(pending.TrialAttached, pending.TrialNote)) ClearTrialState();
+            await TermitusAccount.ClearCacheAsync();
+            Acct2Reset();
+            _renewUrl = _topupUrl = null;
+            await RefreshStateAsync();
+            _ = RefreshAccountAsync(manual: false);
+            if (acknowledgement == TermitusHandoverAck.Aborted)
+                OnUi(() => TrialBindStatus = Loc.LoginExpired);
+            else
+            {
+                NoticeManager.Instance.Enqueue(BindResultLine(Loc, pending.TrialAttached, pending.TrialNote));
+                OnUi(() => TrialBindStatus = string.Empty);
+            }
     }
 
     private async Task StartTrialAsync()

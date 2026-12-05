@@ -398,6 +398,10 @@ public static class TermitusSupport
 
     #region Network
 
+    // A reply from a removed/replaced account must never populate the current chat.
+    public static bool SameSubscription(SubItem expected, SubItem? current)
+        => current != null && expected.Id == current.Id && expected.Url == current.Url;
+
     private static string SubUrl(SubItem sub) => Utils.GetPunycode(sub.Url.TrimEx());
 
     /// <summary>
@@ -455,14 +459,14 @@ public static class TermitusSupport
     }
 
     /// <summary>POST a message (201 {id,from,text,at} | 422 | 429 | 403).</summary>
-    public static async Task<TermitusSendResult> SendAsync(SubItem sub, string text, int? socksPort, CancellationToken ct)
+    public static async Task<TermitusSendResult> SendAsync(SubItem sub, string text, int? socksPort, CancellationToken ct, string? requestId = null)
     {
         var url = SupportUrl(SubUrl(sub));
         if (url == null)
         {
             return new(TermitusSendKind.Unavailable);
         }
-        var res = await TermitusHttp.PostJsonAsync(url, new TermitusSupportPostRequest(text), socksPort, RequestTimeout, ct);
+        var res = await TermitusHttp.PostJsonAsync(url, new TermitusSupportPostRequest(text, requestId), socksPort, RequestTimeout, ct);
         Logging.SaveLog($"{_tag}: send -> {res.Status?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "no answer"}");
         return InterpretSend(res.Status, res.Body, res.RetryAfter);
     }

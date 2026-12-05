@@ -12,6 +12,9 @@
 #         under x64 emulation on Windows ARM)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Self-contained releases bundle the reviewed security-servicing runtime.
+DOTNET_RUNTIME_VERSION="$(cat "$HERE/termitus/DOTNET_RUNTIME_VERSION")"
+[[ "$DOTNET_RUNTIME_VERSION" =~ ^10\.0\.[0-9]+$ ]] || { echo "invalid .NET runtime pin"; exit 1; }
 PUB="$HERE/upstream/v2rayN/bin/termitus/win-x64"
 CORES="$HERE/cores"
 WIN="$CORES/win"
@@ -47,7 +50,7 @@ sed -i '' -E "s|(private const string Raw = \")[^\"]*(\";)|\1$CORE_HASHES\2|" "$
 grep -q "xray.exe=[0-9a-f]\{64\};wintun.dll=" "$HASH_SRC" || { echo "failed to embed core hashes"; exit 1; }
 (cd "$HERE/upstream/v2rayN" && DOTNET_ROOT=$HOME/.dotnet "$HOME/.dotnet/dotnet" publish v2rayN.Desktop/v2rayN.Desktop.csproj \
   -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishReadyToRun=true \
-  -p:Version="$VERSION" "-p:PathMap=$PATHMAP" -p:Deterministic=true -o "$PUB" -nologo -v q) || { echo "dotnet publish failed"; exit 1; }
+  -p:RuntimeFrameworkVersion="$DOTNET_RUNTIME_VERSION" -p:Version="$VERSION" "-p:PathMap=$PATHMAP" -p:Deterministic=true -o "$PUB" -nologo -v q) || { echo "dotnet publish failed"; exit 1; }
 [ -f "$PUB/v2rayN.exe" ] || { echo "no publish output in $PUB (dotnet publish -r win-x64 first)"; exit 1; }
 [ -f "$WIN/x/xray.exe" ] && [ -f "$WIN/x/wintun.dll" ] && [ -f "$WIN"/s/*/sing-box.exe ] || { echo "Windows cores missing in $WIN (BUILD.md «Windows»)"; exit 1; }
 RF="$CORES/rf"
@@ -93,6 +96,9 @@ printf '%s\n' "$SOURCE_URL" > "$OUT/ter-source-url.txt"
 # Same as macOS: user data outside the program folder, so an update can replace the folder.
 echo "When this file exists, app will not store configs under this folder" > "$OUT/NotStoreConfigHere.txt"
 
+# Ownership metadata travels with ZIP updates, so future installers can safely
+# recognize only exact previously reviewed program files without trusting filenames.
+python3 "$HERE/installer/write-payload-manifest.py" "$OUT"
 rm -f "$ZIP" && (cd "$DIST/win" && zip -qr "$ZIP" TER)
 shasum -a 256 "$ZIP" | tee "$ZIP.sha256"
 echo "built: $ZIP"

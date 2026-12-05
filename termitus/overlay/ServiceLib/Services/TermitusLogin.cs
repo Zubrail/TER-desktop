@@ -19,7 +19,7 @@ public enum TermitusPollKind
 /// <param name="TrialAttached">0.6.5: the trial code sent at /start was redeemed for this Telegram account (trial = 7 days total).</param>
 /// <param name="TrialNote">0.6.5: "code_unavailable" | "cooldown" | "error": the code could not be attached (the login itself still succeeded).</param>
 public sealed record TermitusPollOutcome(TermitusPollKind Kind, string? SubscriptionUrl = null, TimeSpan? RetryAfter = null,
-    bool TrialAttached = false, string? TrialNote = null)
+    bool TrialAttached = false, string? TrialNote = null, TermitusTrialHandover? TrialHandover = null)
 {
     public bool IsFinal => Kind is not (TermitusPollKind.Pending or TermitusPollKind.Retry);
 }
@@ -27,6 +27,12 @@ public sealed record TermitusPollOutcome(TermitusPollKind Kind, string? Subscrip
 /// <summary>A started login: what to open, how long to wait, how often to ask.</summary>
 public sealed record TermitusLoginSession(string Code, string BotUrl, DateTimeOffset Deadline, TimeSpan PollInterval)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? PollVerifier { get; init; }
+    public bool TrialHandover { get; init; }
+
+    public override string ToString() => "TermitusLoginSession { secrets redacted }";
+
     public int SecondsLeft(DateTimeOffset now) => Math.Max(0, (int)Math.Ceiling((Deadline - now).TotalSeconds));
 
     public bool IsExpired(DateTimeOffset now) => now >= Deadline;
@@ -42,6 +48,7 @@ public enum TermitusLoginStartKind
 }
 
 public sealed record TermitusLoginStart(TermitusLoginStartKind Kind, TermitusLoginSession? Session = null);
+public enum TermitusHandoverAck { Retry, Completed, Aborted }
 
 /// <summary>
 /// «Войти через Telegram» (TER 0.4): the app asks our backend for a one-time code, opens
@@ -93,6 +100,19 @@ public static class TermitusLogin
         var life = r.ExpiresIn is > 0 and <= 3600 ? TimeSpan.FromSeconds(r.ExpiresIn.Value) : DefaultLifetime;
         var every = r.PollInterval is > 0 ? TimeSpan.FromSeconds(Math.Clamp(r.PollInterval.Value, 1, 15)) : DefaultPollInterval;
         return new TermitusLoginSession(r.Code, r.BotUrl!, now + life, every);
+    }
+
+    public static (string Verifier, string Challenge) NewPollProof()
+    {
+        var verifier = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+        var challenge = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(verifier))).ToLowerInvariant();
+        return (verifier, challenge);
+    }
+
+    public static TermitusLoginSession? ToProtectedSession(TermitusLoginStartResponse? response, DateTimeOffset now, string verifier)
+    {
+        if (response?.PollRecovery != true || !Regex.IsMatch(verifier, "^[A-Za-z0-9._~-]{43,128}$")) return null;
+        return ToSession(response, now) is { } session ? session with { PollVerifier = verifier, TrialHandover = response.TrialHandover } : null;
     }
 
     /// <summary>The bot link must be an https link to Telegram or our site (same rule as renew_url).</summary>
@@ -156,7 +176,7 @@ public static class TermitusLogin
                 }
                 if (st == "ok" && IsAcceptableSubscriptionUrl(p!.SubscriptionUrl))
                 {
-                    return new(TermitusPollKind.Ok, p.SubscriptionUrl!.Trim(), null, p.TrialAttached == true, NormalizeTrialNote(p.TrialNote));
+                    return new(TermitusPollKind.Ok, p.SubscriptionUrl!.Trim(), null, p.TrialAttached == true, NormalizeTrialNote(p.TrialNote), p.TrialHandover);
                 }
                 return new(TermitusPollKind.Failed);
 
@@ -227,10 +247,11 @@ public static class TermitusLogin
     #region Network
 
     /// <summary>POST /app/login/start. Direct connection (first run: nothing is connected).</summary>
-    public static async Task<TermitusLoginStart> StartAsync(CancellationToken ct, string? trialCode = null)
+    public static async Task<TermitusLoginStart> StartAsync(CancellationToken ct, string? trialCode = null, bool trialHandover = false)
     {
         // trialCode (0.6.5): the stored trial's gift code; the bot redeems it for the Telegram account that confirms.
-        var req = new TermitusLoginStartRequest(DeviceName(Environment.MachineName), PlatformName(), trialCode.IsNullOrEmpty() ? null : trialCode);
+        var proof = NewPollProof();
+        var req = new TermitusLoginStartRequest(DeviceName(Environment.MachineName), PlatformName(), trialCode.IsNullOrEmpty() ? null : trialCode, proof.Challenge, trialHandover ? true : null);
         var res = await TermitusHttp.PostJsonAsync($"{ApiBase}/app/login/start", req, null, RequestTimeout, ct);
         Logging.SaveLog($"{_tag}: start -> {res.Status?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "no answer"}");
         if (res.Status == null || res.Status >= 500 || res.Status is 408 or 429)
@@ -250,20 +271,49 @@ public static class TermitusLogin
         {
             dto = null;
         }
-        var session = ToSession(dto, DateTimeOffset.UtcNow);
-        return session == null ? new(TermitusLoginStartKind.Unavailable) : new(TermitusLoginStartKind.Ok, session);
+        var session = ToProtectedSession(dto, DateTimeOffset.UtcNow, proof.Verifier);
+        return session == null || (trialHandover && !session.TrialHandover) ? new(TermitusLoginStartKind.Unavailable) : new(TermitusLoginStartKind.Ok, session);
     }
 
     /// <summary>GET /app/login/poll/{code}.</summary>
     public static async Task<TermitusPollOutcome> PollAsync(TermitusLoginSession s, CancellationToken ct)
     {
-        var res = await TermitusHttp.GetAsync($"{ApiBase}/app/login/poll/{Uri.EscapeDataString(s.Code)}", null, RequestTimeout, ct);
+        var res = await TermitusHttp.SendAsync(HttpMethod.Get, $"{ApiBase}/app/login/poll/{Uri.EscapeDataString(s.Code)}", null, null, RequestTimeout, ct, loginVerifier: s.PollVerifier);
         var outcome = InterpretPoll(res.Status, res.Body, res.RetryAfter);
         if (outcome.Kind != TermitusPollKind.Pending)
         {
             Logging.SaveLog($"{_tag}: poll -> {outcome.Kind}");
         }
         return outcome;
+    }
+
+    /// <summary>Acknowledge only after the replacement has passed the native cutover check.</summary>
+    public static async Task<TermitusHandoverAck> AcknowledgeAsync(TermitusLoginSession session, CancellationToken ct)
+    {
+        if (!session.TrialHandover || string.IsNullOrEmpty(session.PollVerifier)) return TermitusHandoverAck.Retry;
+        var response = await TermitusHttp.SendAsync(HttpMethod.Post,
+            $"{ApiBase}/app/login/ack/{Uri.EscapeDataString(session.Code)}", "{}", null,
+            RequestTimeout, ct, loginVerifier: session.PollVerifier);
+        return InterpretAcknowledgement(response.Status, response.Body);
+    }
+
+    public static TermitusHandoverAck InterpretAcknowledgement(int? statusCode, string? body)
+    {
+        if (statusCode is not (200 or 410)) return TermitusHandoverAck.Retry;
+        try
+        {
+            using var json = JsonDocument.Parse(body ?? "{}");
+            if (!json.RootElement.TryGetProperty("trial_handover", out var handover)
+                || !handover.TryGetProperty("state", out var state)
+                || !json.RootElement.TryGetProperty("status", out var status)) return TermitusHandoverAck.Retry;
+            return (statusCode, status.GetString(), state.GetString()) switch
+            {
+                (200, "ok", "completed") => TermitusHandoverAck.Completed,
+                (410, "expired", "aborted") => TermitusHandoverAck.Aborted,
+                _ => TermitusHandoverAck.Retry,
+            };
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return TermitusHandoverAck.Retry; }
     }
 
     #endregion Network

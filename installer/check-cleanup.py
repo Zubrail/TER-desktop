@@ -1,0 +1,32 @@
+"""Run isolated cleanup phase checks with an explicitly selected official PowerShell."""
+import argparse,hashlib,json,os,pathlib,subprocess,tempfile
+p=argparse.ArgumentParser()
+p.add_argument('--pwsh',required=True)
+a=p.parse_args()
+legacy=pathlib.Path(__file__).parent.parent.joinpath('termitus/overlay/ServiceLib/Services/TermitusWinProcessIdentity.cs').read_text()
+source=pathlib.Path(__file__).with_name('cleanup-previous.ps1').read_text().replace('@LEGACY_PROCESS_SOURCE@', legacy)
+pwsh=a.pwsh
+for case in ['owned','unknown','unknown_directory','modified','reparse','bad_manifest','validation_only','validation_reparse']:
+ with tempfile.TemporaryDirectory(prefix='ter-cleanup-fixture-') as td:
+  base=pathlib.Path(td).resolve(); root=base/'Programs'/'TER.previous';root.mkdir(parents=True)
+  owned=root/'TER.exe';owned.write_bytes(b'SYNTHETIC NEVER RUN')
+  m=json.dumps({'files':[{'path':'TER.exe','sha256':hashlib.sha256(owned.read_bytes()).hexdigest()}]},separators=(',',':'),sort_keys=True)
+  (root/'ter-owned-files.json').write_text(m)
+  approved=hashlib.sha256(m.encode()).hexdigest()
+  if case=='unknown_directory':(root/'customer').mkdir()
+  if case=='bad_manifest':(root/'ter-owned-files.json').write_text('{}')
+  if case=='validation_reparse':
+   current=base/'Programs'/'TER';current.mkdir()
+   (current/'link').symlink_to(base/'elsewhere')
+  if case=='unknown':(root/'customer.txt').write_text('keep')
+  if case=='modified':owned.write_text('changed')
+  if case=='reparse':(root/'link').symlink_to(base/'elsewhere')
+  script=base/'cleanup.ps1';script.write_text(source.replace('@APPROVED_HASHES@',"'"+approved+"'"))
+  env=dict(os.environ,LOCALAPPDATA=str(base))
+  if case in ['validation_only','validation_reparse']:env['TER_INSTALLER_VALIDATE_ONLY']='1'
+  r=subprocess.run([pwsh,'-NoLogo','-NoProfile','-NonInteractive','-File',str(script)],env=env,capture_output=True,text=True)
+  print(case,r.returncode,r.stdout.strip(),r.stderr.strip())
+  if case=='owned':assert r.returncode==0 and not root.exists()
+  elif case=='validation_only':assert r.returncode==0 and owned.exists()
+  else:assert r.returncode!=0 and owned.exists() and (root/'ter-owned-files.json').exists()
+print('Eight real PowerShell fixture phase checks passed (host OS, not native Windows acceptance)')

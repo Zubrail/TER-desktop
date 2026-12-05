@@ -270,7 +270,7 @@ public sealed class TermitusDpapiBackend : ITermitusSecretBackend
 
     private const int CryptProtectUiForbidden = 0x1;
 
-    // application-specific entropy: another program of the same user cannot decrypt the blob by simply calling DPAPI
+    // Application-specific purpose separation; this public entropy is not a same-user malware boundary.
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("online.termitus.desktop/subscription");
 
     private static byte[] Run(bool protect, byte[] input)

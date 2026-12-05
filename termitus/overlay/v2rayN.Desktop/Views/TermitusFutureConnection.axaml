@@ -1,0 +1,161 @@
+<UserControl
+    x:Class="v2rayN.Desktop.Views.TermitusFutureConnection"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+    x:DataType="vms:TermitusHomeViewModel">
+    <UserControl.Resources>
+        <LinearGradientBrush x:Key="WaveNeutral" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#0092929E" Offset="0" /><GradientStop Color="#8092929E" Offset="0.25" />
+            <GradientStop Color="#EEDDE1E7" Offset="0.5" /><GradientStop Color="#8092929E" Offset="0.75" /><GradientStop Color="#0092929E" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="WaveGreen" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#0000D995" Offset="0" /><GradientStop Color="#AA00D995" Offset="0.3" />
+            <GradientStop Color="#FF9CF8D8" Offset="0.5" /><GradientStop Color="#AA00D995" Offset="0.7" /><GradientStop Color="#0000D995" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="WaveGold" StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#00FFD21A" Offset="0" /><GradientStop Color="#BBFFD21A" Offset="0.3" />
+            <GradientStop Color="#FFFFF1A6" Offset="0.5" /><GradientStop Color="#BBE5AF00" Offset="0.7" /><GradientStop Color="#00FFD21A" Offset="1" />
+        </LinearGradientBrush>
+    </UserControl.Resources>
+    <UserControl.Styles>
+        <Style Selector="Border.future-track">
+            <Setter Property="Background" Value="{DynamicResource TermSurface2}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TermLine}" />
+        </Style>
+        <Style Selector="Border.future-track.connected">
+            <Setter Property="Background" Value="{DynamicResource TermConnectedBrush}" />
+        </Style>
+        <Style Selector="Border.future-track.busy">
+            <Setter Property="BorderBrush" Value="{DynamicResource TermAccentBrush}" />
+        </Style>
+        <Style Selector="Border.future-track.warn">
+            <Setter Property="BorderBrush" Value="{DynamicResource TermErr}" />
+        </Style>
+        <Style Selector="Ellipse.future-thumb">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Fill" Value="{DynamicResource TermAccentBrush}" />
+        </Style>
+        <Style Selector="Ellipse.future-thumb.connected">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="Fill" Value="{DynamicResource TermBrandInk}" />
+        </Style>
+        <Style Selector="TextBlock.future-status">
+            <Setter Property="Foreground" Value="{DynamicResource TermText}" />
+        </Style>
+        <Style Selector="TextBlock.future-status.warn">
+            <Setter Property="Foreground" Value="{DynamicResource TermErr}" />
+        </Style>
+        <Style Selector="Path.future-wave">
+            <Setter Property="Stroke" Value="{DynamicResource TermMuted}" />
+            <Setter Property="Data" Value="M0 12 C60 12 75 10 105 12 S165 14 190 12 S240 10 270 12 S330 14 360 12" />
+        </Style>
+        <Style Selector="Path.future-wave.connected">
+            <Setter Property="Stroke" Value="{DynamicResource TermConnectedBrush}" />
+            <Setter Property="Data" Value="M0 12 C30 12 36 2 60 4 S108 23 138 14 S174 0 202 8 S246 25 276 14 S324 1 360 12" />
+        </Style>
+        <Style Selector="Path.future-wave.busy">
+            <Setter Property="Stroke" Value="{DynamicResource TermAccentBrush}" />
+        </Style>
+        <Style Selector="Path.future-wave.warn">
+            <Setter Property="Stroke" Value="{DynamicResource TermErr}" />
+        </Style>
+        <Style Selector="Ellipse.future-state-dot">
+            <Setter Property="Fill" Value="{DynamicResource TermMuted}" />
+        </Style>
+        <Style Selector="Ellipse.future-state-dot.connected">
+            <Setter Property="Fill" Value="{DynamicResource TermConnectedBrush}" />
+        </Style>
+        <Style Selector="Ellipse.future-state-dot.busy">
+            <Setter Property="Fill" Value="{DynamicResource TermAccentBrush}" />
+        </Style>
+        <Style Selector="Ellipse.future-state-dot.warn">
+            <Setter Property="Fill" Value="{DynamicResource TermErr}" />
+        </Style>
+        <Style Selector="Path.future-wave-alt">
+            <Setter Property="Stroke" Value="{DynamicResource TermMuted}" />
+            <Setter Property="Data" Value="M0 12 C60 12 75 10 105 12 S165 14 190 12 S240 10 270 12 S330 14 360 12" />
+            <Setter Property="Opacity" Value="0.25" />
+        </Style>
+        <Style Selector="Path.future-wave-alt.connected">
+            <Setter Property="Stroke" Value="{DynamicResource TermAccentBrush}" />
+            <Setter Property="Opacity" Value="0.85" />
+            <Setter Property="Data" Value="M0 12 C30 12 48 24 78 17 S114 -2 144 7 S186 25 216 15 S258 -1 288 8 S330 24 360 12" />
+        </Style>
+        <Style Selector="Path.future-wave-alt.busy">
+            <Setter Property="Stroke" Value="{DynamicResource TermAccentBrush}" />
+            <Setter Property="Opacity" Value="0.65" />
+        </Style>
+        <Style Selector="Path.future-wave-alt.warn">
+            <Setter Property="Stroke" Value="{DynamicResource TermErr}" />
+        </Style>
+        <Style Selector="Path.future-ribbon">
+            <Setter Property="Fill" Value="{StaticResource WaveNeutral}" />
+        </Style>
+        <Style Selector="Path.future-ribbon.connected">
+            <Setter Property="Fill" Value="{StaticResource WaveGreen}" />
+        </Style>
+        <Style Selector="Path.future-ribbon.busy">
+            <Setter Property="Fill" Value="{StaticResource WaveGold}" />
+        </Style>
+        <Style Selector="Path.future-ribbon.warn">
+            <Setter Property="Fill" Value="{DynamicResource TermErr}" />
+        </Style>
+        <Style Selector="Path.future-ribbon-alt"><Setter Property="Fill" Value="{StaticResource WaveNeutral}" /></Style>
+        <Style Selector="Path.future-ribbon-alt.connected"><Setter Property="Fill" Value="{StaticResource WaveGold}" /></Style>
+        <Style Selector="Path.future-ribbon-alt.busy"><Setter Property="Fill" Value="{StaticResource WaveGold}" /></Style>
+        <Style Selector="Path.future-ribbon-alt.warn"><Setter Property="Fill" Value="{DynamicResource TermErr}" /></Style>
+    </UserControl.Styles>
+    <!-- Existing state/command own connection. This waveform is decorative, not a speed sample. -->
+    <StackPanel Spacing="12">
+        <Border Padding="18,16" CornerRadius="10" Background="{DynamicResource TermHeroPanel}"
+                BorderBrush="{DynamicResource TermLine}" BorderThickness="1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <Ellipse Grid.Column="0" Classes="future-state-dot" Classes.connected="{Binding FutureOn}"
+                         Classes.busy="{Binding FutureBusy}" Classes.warn="{Binding FutureWarn}"
+                         Width="16" Height="16" Margin="0,0,14,0" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Margin="0,0,12,0" VerticalAlignment="Center" Spacing="5">
+                    <TextBlock Classes="future-status" Classes.warn="{Binding FutureWarn}"
+                               FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding FutureStatusText}" />
+                    <Button Theme="{StaticResource TermStableButton}" Command="{Binding OpenPickerCmd}" IsEnabled="{Binding !IsBusy}" Padding="0"
+                            Background="Transparent" BorderThickness="0" HorizontalAlignment="Left"
+                            ToolTip.Tip="{Binding Loc.TipLocation}" AutomationProperties.Name="{Binding Loc.TipLocation}">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <TextBlock Foreground="{DynamicResource TermMuted}" FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Text="{Binding LocationName}" />
+                            <Path Width="5" Height="8" Data="M0 0 L4 4 L0 8" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeThickness="1.3" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Foreground="{DynamicResource TermMuted}" FontSize="11"
+                               TextWrapping="Wrap" Text="{Binding ConnectCaption}" />
+                </StackPanel>
+                <Button Theme="{StaticResource TermStableButton}" Grid.Column="2" Padding="0" Background="Transparent" BorderThickness="0"
+                        VerticalAlignment="Center" Cursor="Hand"
+                        Command="{Binding ConnectToggleCmd}" IsEnabled="{Binding !IsBusy}"
+                        AutomationProperties.Name="{Binding Loc.TipConnect}" AutomationProperties.HelpText="{Binding FutureStatusText}" ToolTip.Tip="{Binding Loc.TipConnect}">
+                    <Border Classes="future-track" Classes.connected="{Binding FutureOn}"
+                            Classes.busy="{Binding FutureBusy}" Classes.warn="{Binding FutureWarn}"
+                            Width="64" Height="36" Padding="4" CornerRadius="18" BorderThickness="1">
+                        <Ellipse Classes="future-thumb" Classes.connected="{Binding FutureOn}" Width="26" Height="26" />
+                    </Border>
+                </Button>
+            </Grid>
+        </Border>
+        <Viewbox Height="64" Stretch="Fill" IsHitTestVisible="False">
+            <Canvas Width="360" Height="24">
+                <Path x:Name="waveRibbon" Classes="future-ribbon" Classes.connected="{Binding FutureOn}"
+                      Classes.busy="{Binding FutureBusy}" Classes.warn="{Binding FutureWarn}" Opacity="0.8" />
+                <Path x:Name="waveRibbonAlt" Classes="future-ribbon-alt" Classes.connected="{Binding FutureOn}"
+                      Classes.busy="{Binding FutureBusy}" Classes.warn="{Binding FutureWarn}" Opacity="0.7" />
+                <Path x:Name="waveGlow" Classes="future-wave" Classes.connected="{Binding FutureOn}"
+                      Classes.busy="{Binding FutureBusy}" Classes.warn="{Binding FutureWarn}"
+                      StrokeThickness="5" Opacity="0.08" />
+                <Path x:Name="waveMain" Classes="future-wave" Classes.connected="{Binding FutureOn}"
+                      Classes.busy="{Binding FutureBusy}" Classes.warn="{Binding FutureWarn}"
+                      StrokeThickness="0.65" />
+                <Path x:Name="waveAlt" Classes="future-wave-alt" Classes.connected="{Binding FutureOn}"
+                      Classes.busy="{Binding FutureBusy}" Classes.warn="{Binding FutureWarn}"
+                      StrokeThickness="0.65" />
+            </Canvas>
+        </Viewbox>
+    </StackPanel>
+</UserControl>

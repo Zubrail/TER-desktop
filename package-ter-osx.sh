@@ -11,6 +11,9 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Self-contained releases bundle the reviewed security-servicing runtime.
+DOTNET_RUNTIME_VERSION="$(cat "$HERE/termitus/DOTNET_RUNTIME_VERSION")"
+[[ "$DOTNET_RUNTIME_VERSION" =~ ^10\.0\.[0-9]+$ ]] || { echo "invalid .NET runtime pin"; exit 1; }
 FILE_VERSION="$(tr -d ' \n' < "$HERE/VERSION")"
 VERSION="${1:-$FILE_VERSION}"
 [ "$VERSION" = "$FILE_VERSION" ] || { echo "version $VERSION != VERSION file ($FILE_VERSION): bump VERSION, re-run apply-changes.sh and publish"; exit 1; }
@@ -44,7 +47,7 @@ sed -i '' -E "s|(private const string Raw = \")[^\"]*(\";)|\1$CORE_HASHES\2|" "$
 grep -q "xray=[0-9a-f]\{64\};sing-box=" "$HASH_SRC" || { echo "failed to embed core hashes"; exit 1; }
 (cd "$HERE/upstream/v2rayN" && DOTNET_ROOT=$HOME/.dotnet "$HOME/.dotnet/dotnet" publish v2rayN.Desktop/v2rayN.Desktop.csproj \
   -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:PublishReadyToRun=true \
-  -p:Version="$VERSION" "-p:PathMap=$PATHMAP" -p:Deterministic=true -o "$PUB" -nologo -v q) || { echo "dotnet publish failed"; exit 1; }
+  -p:RuntimeFrameworkVersion="$DOTNET_RUNTIME_VERSION" -p:Version="$VERSION" "-p:PathMap=$PATHMAP" -p:Deterministic=true -o "$PUB" -nologo -v q) || { echo "dotnet publish failed"; exit 1; }
 CORES="$HERE/cores"
 DIST="$HERE/dist"
 APP="$DIST/TER.app"

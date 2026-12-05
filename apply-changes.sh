@@ -62,7 +62,8 @@ done
 find "$ROOT/v2rayN.Desktop/Views" -name '*.axaml' -print0 | while IFS= read -r -d '' f; do
   if grep -q 'Title="v2rayN"' "$f"; then backup "$f"; perl -pi -e "s/Title=\"v2rayN\"/Title=\"$APP_NAME\"/g" "$f"; fi
 done
-# App.axaml Name= is what macOS shows in the app menu (About/Hide/Quit <Name>).
+# App.axaml Name= brands the macOS application/Hide labels.
+# About is branded separately by TermitusApplicationMenu; Name alone leaves About Avalonia.
 AXN="$ROOT/v2rayN.Desktop/App.axaml"
 [ -f "$AXN" ] && { backup "$AXN"; perl -pi -e "s/^(\s*)Name=\"[^\"]*\"/\\1Name=\"$APP_NAME\"/" "$AXN"; }
 note "строки v2rayN -> $APP_NAME в resx и axaml"
@@ -184,6 +185,9 @@ fi
 MWX="$ROOT/v2rayN.Desktop/Views/MainWindow.axaml"
 if [ -f "$MWX" ]; then
   backup "$MWX"; cp "$MWX.bak" "$MWX"
+  # Owner-requested bounded desktop canvas. Native minimize/tray behavior is unchanged.
+  perl -0777 -pi -e 's/Width="1200"/Width="960"/; s/Height="800"/Height="740"/; s/MinWidth="600"/MinWidth="780" MinHeight="600"/' "$MWX"
+  grep -q 'MinWidth="780" MinHeight="600"' "$MWX" || { echo "ОШИБКА: границы размера TER не применены"; exit 1; }
   perl -0777 -pi -e 's{(<ContentControl x:Name="conTheme" DockPanel.Dock="Right" />)}{$1\n                <Button x:Name="btnTermHome" DockPanel.Dock="Right" Margin="4,0" Content="← Простой режим" ToolTip.Tip="Вернуться в простой интерфейс TER" />}' "$MWX"
   perl -0777 -pi -e 's{(<dialogHost:DialogHost[^>]*>)\n        <DockPanel>}{$1\n        <Grid>\n        <DockPanel x:Name="dockTermAdvanced" IsVisible="False">}' "$MWX"
   perl -0777 -pi -e 's{        </DockPanel>\n    </dialogHost:DialogHost>}{        </DockPanel>\n        <ContentControl x:Name="contentTermitusHome" />\n        </Grid>\n    </dialogHost:DialogHost>}' "$MWX"
@@ -350,6 +354,35 @@ EOF
   note "CoreManager: TermitusCoreAlive() для авто-переподключения/kill switch"
 fi
 
+# TER: acknowledge a cutover only for the process owner that really started.
+# Reload can be queued or config generation can fail while the old core stays alive.
+python3 - "$CM" <<'PYCORE'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+if 'TermitusCoreRunFor' not in s:
+    anchor = '    private const string _tag = "CoreHandler";'
+    assert s.count(anchor) == 1
+    s = s.replace(anchor, anchor + '\n    private readonly TermitusCoreRun _termitusRunningCore = new();\n\n'
+        '    public long? TermitusCoreRunFor(string indexId) => _termitusRunningCore.Capture(indexId, TermitusCoreAlive());\n'
+        '    public bool TermitusCoreRunMatches(string indexId, long generation)\n'
+        '        => _termitusRunningCore.Matches(indexId, generation, TermitusCoreAlive());')
+    anchor = '        var node = mainContext.Node;'
+    assert s.count(anchor) == 1
+    s = s.replace(anchor, anchor + '\n        var termitusStartedNodeId = node.IndexId; // capture resolved context, never mutable config.IndexId')
+    anchor = '        await CoreStartPreService(preContext);'
+    assert s.count(anchor) == 1
+    s = s.replace(anchor, anchor + '\n        _termitusRunningCore.Started(termitusStartedNodeId, TermitusCoreAlive() == true\n'
+        '            && (preContext == null || _processPreService != null));')
+    anchor = '    public async Task CoreStop()\n    {'
+    assert s.count(anchor) == 1
+    s = s.replace(anchor, anchor + '\n        _termitusRunningCore.Stopped(); // invalidate proof before any asynchronous shutdown')
+    p.write_text(s)
+assert s.count('_termitusRunningCore.Started(') == 1
+assert s.count('_termitusRunningCore.Stopped(') == 1
+PYCORE
+
 # ---- TER 0.6.4: macOS TUN core through the OS authorization dialog (TermitusMacCore) ----
 # ProcessService: members virtual + a protected ctor, so TermitusMacProcess (a root core we only
 # watch by pid) can stand in for a child process inside CoreManager.
@@ -417,14 +450,13 @@ if [ -f "$DLS" ]; then
   note "DownloadService: заголовок Subscription-Userinfo -> страница «Аккаунт»"
 fi
 
-# ---- TER 0.5: translucent window (blurred backdrop behind the sidebar) ----
-# Window: ask for a blurred backdrop; the advanced (upstream) UI gets an opaque background of its own,
-# TermitusHomeView paints the sidebar see-through (and falls back to solid when there is no blur).
+# ---- TER Future: opaque native surfaces, no full-window blur ----
+# The native shell and the advanced (upstream) UI use opaque themed surfaces.
 if [ -f "$MWX" ]; then
-  perl -0777 -pi -e 's{(    Icon="/Assets/NotifyIcon1\.ico"\n)}{$1    Background="Transparent"\n    TransparencyLevelHint="AcrylicBlur,Blur,None"\n}' "$MWX"
+  perl -0777 -pi -e 's{(    Icon="/Assets/NotifyIcon1\.ico"\n)}{$1    Background="Transparent"\n    TransparencyLevelHint="None"\n}' "$MWX"
   perl -0777 -pi -e 's{<DockPanel x:Name="dockTermAdvanced" IsVisible="False">}{<DockPanel x:Name="dockTermAdvanced" Background="{DynamicResource TermBg}" IsVisible="False">}' "$MWX"
-  grep -q 'TransparencyLevelHint="AcrylicBlur' "$MWX" && grep -q 'dockTermAdvanced" Background' "$MWX" || { echo "ОШИБКА: MainWindow.axaml (blur) не пропатчен"; exit 1; }
-  note "MainWindow.axaml: полупрозрачное окно (blur) под боковой панелью"
+  grep -q 'TransparencyLevelHint="None"' "$MWX" && grep -q 'dockTermAdvanced" Background' "$MWX" || { echo "ОШИБКА: MainWindow.axaml (blur) не пропатчен"; exit 1; }
+  note "MainWindow.axaml: непрозрачные поверхности TER Future без фонового blur"
 fi
 
 # ---- TER 0.5: macOS menu-bar item owned by TER (popover on left click, short menu on right click) ----
@@ -488,6 +520,11 @@ if [ -f "$PRG" ]; then
   # D-2: pin the DLL search path before anything else loads a library (System32 + application folder only)
   grep -q 'TermitusWinHarden.PinDllSearchPath' "$PRG" || perl -0777 -pi -e 's{(    public static void Main\(string\[\] args\)\n    \{\n)}{$1        ServiceLib.Services.TermitusWinHarden.PinDllSearchPath(); // TER 0.6.5 (D-2): no PATH / current-dir DLL planting\n}' "$PRG"
   grep -q 'TermitusWinHarden.PinDllSearchPath' "$PRG" || { echo "ОШИБКА: Program.cs (DLL search path) не пропатчен"; exit 1; }
+  # Preserve the existing same-path second-launch event before registering the
+  # per-user presence guard. Explicit upstream UAC restart remains permitted.
+  perl -0777 -pi -e 's{        if \(!ServiceLib.Services.TermitusWinInstallGate.RegisterApp\(\)\) return; // TER: serialized with installer/update\n\n}{}' "$PRG"
+  grep -q 'TermitusWinInstallGate.RegisterApp(rebootas)' "$PRG" || perl -0777 -pi -e 's{(if \(!rebootas && !bCreatedNew\)\n\s*\{\n\s*ProgramStarted.Set\(\);\n\s*return false;\n\s*\})}{$1\n            if (!ServiceLib.Services.TermitusWinInstallGate.RegisterApp(rebootas)) return false; // TER: serialized install/startup\n}' "$PRG"
+  grep -q 'TermitusWinInstallGate.RegisterApp(rebootas)' "$PRG" || { echo "ОШИБКА: Windows install gate missing"; exit 1; }
   note "Program.cs: режим помощника обновления Windows в самом начале Main"
 fi
 
@@ -567,6 +604,22 @@ if 'TermitusSubscriptionRefresh.RecordSuccess(id)' not in s:
     anchor = '        // Update completion message\n'
     assert anchor in s
     s = s.replace(anchor, '        if (ret > 0) TermitusSubscriptionRefresh.RecordSuccess(id);\n\n' + anchor)
+# TER: feeds contain credentials, including malformed/short bodies and URL-bearing errors.
+s = s.replace('var hashCode = $"{item.Remarks}->";', 'var hashCode = "subscription->";')
+s = s.replace('Logging.SaveLog("UpdateSubscription", ex);', 'Logging.SaveLog($"UpdateSubscription failed ({ex.GetType().Name})");')
+s = s.replace('{ResUI.MsgFailedImportSubscription}: {ex.Message}', '{ResUI.MsgFailedImportSubscription}: {ex.GetType().Name}')
+s = s.replace('{args.GetException().Message}', '{ResUI.MsgFailedImportSubscription}')
+s = s.replace('            Logging.SaveLog(result);', '            // TER: never log subscription credentials/body.')
+s = s.replace('await updateFunc?.Invoke(false, $"{hashCode}{result}");', 'await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgStartParsingSubscription}");')
+assert 'Logging.SaveLog(result)' not in s and '{hashCode}{result}' not in s
+assert 'ex.Message' not in s and 'GetException().Message' not in s
+p.write_text(s)
+# The shared downloader must not disclose URLs through an upstream catch/status log.
+p = root / 'ServiceLib/Services/DownloadService.cs'
+s = p.read_text()
+s = s.replace('Logging.SaveLog(_tag, ex);', 'Logging.SaveLog($"{_tag}: download failed ({ex.GetType().Name})");')
+s = s.replace('Logging.SaveLog("StatusCode error: " + url);', 'Logging.SaveLog("Download status error");')
+assert 'Logging.SaveLog(_tag, ex)' not in s and '"StatusCode error: " + url' not in s
 p.write_text(s)
 p = root / 'ServiceLib/Handler/ConfigHandler.cs'
 s = p.read_text()

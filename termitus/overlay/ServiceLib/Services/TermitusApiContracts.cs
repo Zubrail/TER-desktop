@@ -14,22 +14,28 @@ namespace ServiceLib.Services;
 public sealed record TermitusLoginStartRequest(
     [property: JsonPropertyName("device_name")] string DeviceName,
     [property: JsonPropertyName("platform")] string Platform,
-    [property: JsonPropertyName("trial_code"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrialCode = null);
+    [property: JsonPropertyName("trial_code"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrialCode = null,
+    [property: JsonPropertyName("poll_challenge"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PollChallenge = null,
+    [property: JsonPropertyName("trial_handover"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TrialHandover = null);
 
 public sealed record TermitusLoginStartResponse(
     [property: JsonPropertyName("code")] string? Code,
     [property: JsonPropertyName("bot_url")] string? BotUrl,
     [property: JsonPropertyName("expires_in")] double? ExpiresIn,
-    [property: JsonPropertyName("poll_interval")] double? PollInterval);
+    [property: JsonPropertyName("poll_interval")] double? PollInterval,
+    [property: JsonPropertyName("poll_recovery")] bool PollRecovery = false,
+    [property: JsonPropertyName("trial_handover")] bool TrialHandover = false);
 
 public sealed record TermitusLoginPollResponse(
     [property: JsonPropertyName("status")] string? Status,
     [property: JsonPropertyName("subscription_url")] string? SubscriptionUrl,
     [property: JsonPropertyName("trial_attached")] bool? TrialAttached = null,
-    [property: JsonPropertyName("trial_note")] string? TrialNote = null);
+    [property: JsonPropertyName("trial_note")] string? TrialNote = null,
+    [property: JsonPropertyName("trial_handover")] TermitusTrialHandover? TrialHandover = null);
 
 public sealed record TermitusSupportPostRequest(
-    [property: JsonPropertyName("text")] string Text);
+    [property: JsonPropertyName("text")] string Text,
+    [property: JsonPropertyName("request_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RequestId = null);
 
 public sealed record TermitusSupportPostResponse(
     [property: JsonPropertyName("id"), JsonConverter(typeof(TermitusFlexibleIdConverter))] string? Id);
@@ -116,3 +122,8 @@ public sealed class TermitusFlexibleTimeConverter : JsonConverter<long?>
         }
     }
 }
+
+public sealed record TermitusTrialHandover(
+    [property: JsonPropertyName("state")] string? State,
+    [property: JsonPropertyName("deadline")] DateTimeOffset? Deadline,
+    [property: JsonPropertyName("guest_expires_at")] DateTimeOffset? GuestExpiresAt);

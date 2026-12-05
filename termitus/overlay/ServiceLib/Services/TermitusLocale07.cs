@@ -5,17 +5,17 @@ public sealed partial class TermitusLocale
 {
     // ---- Devices ----
     public string AcctDevicesTitle => S("Устройства", "Devices");
-    public string AcctDevicesHint => S("Где подключена ваша подписка. Управлять ими можно прямо здесь.", "Where your subscription is connected. You can manage them right here.");
+    public string AcctDevicesHint => S("Назовите устройства понятно: например, «Домашний Mac» или «Мой телефон». Права управления дают доступ к устройствам, истории оплат и настройкам аккаунта — выдавайте их только своим устройствам.", "Use clear names such as ‘Home Mac’ or ‘My phone’. Management gives access to devices, payment history and account settings — allow it only on devices you own.");
     public string AcctThisDevice => S("это устройство", "this device");
-    public string AcctManages => S("управляет", "manages");
+    public string AcctManages => S("управляющее", "can manage");
     public string AcctPaidSlot => S("платное место", "paid slot");
     public string AcctPaused => S("приостановлено", "paused");
     public string AcctDevicesLoading => S("Загружаем устройства…", "Loading devices…");
     public string AcctDevicesEmpty => S("Устройств пока нет.", "No devices yet.");
     public string AcctRowMenu => S("Действия", "Actions");
     public string AcctRename => S("Переименовать", "Rename");
-    public string AcctGiveManage => S("Дать управление", "Allow managing");
-    public string AcctTakeManage => S("Забрать управление", "Take away managing");
+    public string AcctGiveManage => S("Разрешить управление", "Allow account management");
+    public string AcctTakeManage => S("Отозвать управление", "Revoke account management");
     public string AcctDisable => S("Отключить", "Remove");
     public string AcctAddDevice => S("Добавить устройство", "Add a device");
     public string AcctAddDeviceTip => S("Ссылка и QR-код для входа с другого устройства", "A link and QR code to sign in from another device");
@@ -84,9 +84,9 @@ public sealed partial class TermitusLocale
     // ---- Not a manager ----
     public string AcctGuestSection => S("Управление подпиской", "Subscription management");
     public string AcctGuestTitle => S("Подпиской управляет её владелец", "The subscription is managed by its owner");
-    public string AcctGuestBody => S("Подпиской управляет её владелец. Если это ваша подписка — войдите заново через Telegram.",
-        "The subscription is managed by its owner. If it is yours, sign in again with Telegram.");
-    public string AcctGuestButton => S("Войти заново", "Sign in again");
+    public string AcctGuestBody => S("На этом устройстве можно пользоваться VPN. Для управления своим аккаунтом подтвердите вход через Telegram или выдайте этому устройству права с другого своего управляющего устройства.",
+        "You can use the VPN on this device. To manage your account, confirm sign-in through Telegram or grant this device management rights from another device you own.");
+    public string AcctGuestButton => S("Подтвердить свой аккаунт", "Verify my account");
 
     // ---- Shared ----
     public string AcctLoadFailed => S("Не удалось загрузить данные. Попробуйте обновить страницу.", "Could not load the data. Try refreshing.");

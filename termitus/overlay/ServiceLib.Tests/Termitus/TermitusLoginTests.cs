@@ -222,4 +222,55 @@ public class TermitusLoginTests
         var json = JsonSerializer.Serialize(new TermitusLoginStartRequest("Mac", "macos"));
         await Assert.That(json).IsEqualTo("""{"device_name":"Mac","platform":"macos"}""");
     }
+    [Test]
+    public async Task ProtectedSession_BindsRandomProofAndRequiresCapability()
+    {
+        var first = TermitusLogin.NewPollProof();
+        var second = TermitusLogin.NewPollProof();
+        await Assert.That(first.Verifier.Length).IsEqualTo(64);
+        await Assert.That(first.Verifier).IsNotEqualTo(second.Verifier);
+        var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(first.Verifier))).ToLowerInvariant();
+        await Assert.That(first.Challenge).IsEqualTo(expected);
+        await Assert.That(TermitusLogin.ToProtectedSession(Start(), Now, first.Verifier)).IsNull();
+        var session = TermitusLogin.ToProtectedSession(Start() with { PollRecovery = true }, Now, first.Verifier)!;
+        await Assert.That(session.PollVerifier).IsEqualTo(first.Verifier);
+        await Assert.That(session.ToString().Contains(first.Verifier)).IsFalse();
+        await Assert.That(System.Text.Json.JsonSerializer.Serialize(session).Contains(first.Verifier)).IsFalse();
+        await Assert.That(session.BotUrl.Contains(first.Verifier)).IsFalse();
+    }
+    [Test]
+    public async Task PollTransport_SendsProofOnlyAsAuthorizationAndStripsItOnRedirect()
+    {
+        var first = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        var next = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        first.Start(); next.Start();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        async Task<string> Serve(System.Net.Sockets.TcpListener listener, string response)
+        {
+            try
+            {
+                using var peer = await listener.AcceptTcpClientAsync(stop.Token);
+                await using var stream = peer.GetStream();
+                using var reader = new StreamReader(stream, System.Text.Encoding.ASCII, leaveOpen: true);
+                var headers = new System.Text.StringBuilder();
+                while (await reader.ReadLineAsync(stop.Token) is { Length: > 0 } line) headers.AppendLine(line);
+                await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(response), stop.Token);
+                return headers.ToString();
+            }
+            catch (OperationCanceledException) { return ""; }
+        }
+        var nextPort = ((System.Net.IPEndPoint)next.LocalEndpoint).Port;
+        var a = Serve(first, $"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{nextPort}/redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        var b = Serve(next, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        try
+        {
+            var verifier = TermitusLogin.NewPollProof().Verifier;
+            var url = $"http://127.0.0.1:{((System.Net.IPEndPoint)first.LocalEndpoint).Port}/poll";
+            var result = await TermitusHttp.SendAsync(HttpMethod.Get, url, null, null, TimeSpan.FromSeconds(5), stop.Token, loginVerifier: verifier);
+            await Assert.That(result.Status).IsEqualTo(200);
+            await Assert.That((await a).Contains("Authorization: Bearer " + verifier)).IsTrue();
+            await Assert.That((await b).Contains("Authorization:", StringComparison.OrdinalIgnoreCase)).IsFalse();
+        }
+        finally { stop.Cancel(); first.Stop(); next.Stop(); await Task.WhenAll(a, b); }
+    }
 }

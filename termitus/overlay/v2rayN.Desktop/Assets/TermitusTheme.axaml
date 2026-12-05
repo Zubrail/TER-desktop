@@ -2,7 +2,7 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!--
-        TeRMiTuS design-D palette (see app_spec/TZ.md §10.2).
+        TER Future palette. Existing keys remain compatible with every legacy view.
         Brushes switch automatically with the system theme via ThemeDictionaries.
         Reference from XAML with {DynamicResource TermXxx}.
     -->
@@ -10,89 +10,177 @@
 
         <!-- Dark (also the Default fallback) -->
         <ResourceDictionary x:Key="Default">
-            <SolidColorBrush x:Key="TermBg" Color="#0E0E10" />
-            <SolidColorBrush x:Key="TermSurface" Color="#1A1A1D" />
-            <SolidColorBrush x:Key="TermSidebar" Color="#CC1C1C1F" />
-            <SolidColorBrush x:Key="TermSurface2" Color="#242428" />
-            <SolidColorBrush x:Key="TermLine" Color="#2E2E33" />
-            <SolidColorBrush x:Key="TermText" Color="#F4F4F5" />
-            <SolidColorBrush x:Key="TermMuted" Color="#9A9AA2" />
+            <LinearGradientBrush x:Key="TermGlobeInnerFade" StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Color="#00FFFFFF" Offset="0" />
+                <GradientStop Color="#FFFFFFFF" Offset="0.13" />
+                <GradientStop Color="#FFFFFFFF" Offset="0.40" />
+                <GradientStop Color="#00FFFFFF" Offset="1" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="TermBrandInk" Color="#090A0D" />
+            <SolidColorBrush x:Key="TermGraphFill" Color="#33FFD21A" />
+            <SolidColorBrush x:Key="TermNavActiveBg" Color="#22FFD21A" />
+            <SolidColorBrush x:Key="TermNavActiveLine" Color="#44FFD21A" />
+            <SolidColorBrush x:Key="TermNavActiveInk" Color="#FFD21A" />
+            <SolidColorBrush x:Key="TermBg" Color="#090A0D" />
+            <LinearGradientBrush x:Key="TermHomeBackdrop" StartPoint="0%,0%" EndPoint="25%,100%">
+                <GradientStop Color="#0B111A" Offset="0" />
+                <GradientStop Color="#10151D" Offset="0.55" />
+                <GradientStop Color="#181710" Offset="1" />
+            </LinearGradientBrush>
+            <RadialGradientBrush x:Key="TermHomeGlow" Center="70%,65%" GradientOrigin="70%,65%">
+                <GradientStop Color="#20D6A62D" Offset="0" />
+                <GradientStop Color="#0010151D" Offset="1" />
+            </RadialGradientBrush>
+
+            <SolidColorBrush x:Key="TermSurface" Color="#191C23" />
+            <SolidColorBrush x:Key="TermHeroPanel" Color="#E9090E14" />
+            <SolidColorBrush x:Key="TermSidebar" Color="#111318" />
+            <SolidColorBrush x:Key="TermSurface2" Color="#111318" />
+            <SolidColorBrush x:Key="TermLine" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="TermText" Color="#F5F5F7" />
+            <SolidColorBrush x:Key="TermMuted" Color="#92929E" />
             <SolidColorBrush x:Key="TermWarn" Color="#FBBF24" />
+            <SolidColorBrush x:Key="TermBannerLine" Color="#FBBF24" />
             <SolidColorBrush x:Key="TermErr" Color="#F87171" />
             <SolidColorBrush x:Key="TermPingGood" Color="#4ADE80" />
-            <!-- 0.6.1: switches in TER orange (Semi defaults were green / near-invisible when off) -->
-            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDefaultBackground" Color="#FF8A3D" />
-            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPointeroverBackground" Color="#FF7A45" />
-            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground" Color="#F06A35" />
+            <!-- Future brand selection; retain visible unchecked controls in both themes -->
+            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDefaultBackground" Color="#FFD21A" />
+            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPointeroverBackground" Color="#FFD21A" />
+            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground" Color="#E5BA10" />
             <SolidColorBrush x:Key="ToggleSwitchContainerUnCheckedDefaultBackground" Color="#3A3A41" />
             <SolidColorBrush x:Key="ToggleSwitchContainerUnCheckedPointeroverBackground" Color="#46464E" />
             <SolidColorBrush x:Key="ToggleSwitchContainerUnCheckedPressedBackground" Color="#46464E" />
-            <LinearGradientBrush x:Key="TermAccentBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-                <GradientStop Offset="0" Color="#FFB547" />
-                <GradientStop Offset="1" Color="#FF7A45" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="TermConnectedBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-                <GradientStop Offset="0" Color="#5EEAA0" />
-                <GradientStop Offset="1" Color="#10B981" />
-            </LinearGradientBrush>
+            <SolidColorBrush x:Key="TermAccentBrush" Color="#FFD21A" />
+            <SolidColorBrush x:Key="TermConnectedBrush" Color="#00D995" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
-            <SolidColorBrush x:Key="TermBg" Color="#0E0E10" />
-            <SolidColorBrush x:Key="TermSurface" Color="#1A1A1D" />
-            <SolidColorBrush x:Key="TermSidebar" Color="#CC1C1C1F" />
-            <SolidColorBrush x:Key="TermSurface2" Color="#242428" />
-            <SolidColorBrush x:Key="TermLine" Color="#2E2E33" />
-            <SolidColorBrush x:Key="TermText" Color="#F4F4F5" />
-            <SolidColorBrush x:Key="TermMuted" Color="#9A9AA2" />
+            <LinearGradientBrush x:Key="TermGlobeInnerFade" StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Color="#00FFFFFF" Offset="0" />
+                <GradientStop Color="#FFFFFFFF" Offset="0.13" />
+                <GradientStop Color="#FFFFFFFF" Offset="0.40" />
+                <GradientStop Color="#00FFFFFF" Offset="1" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="TermBrandInk" Color="#090A0D" />
+            <SolidColorBrush x:Key="TermGraphFill" Color="#33FFD21A" />
+            <SolidColorBrush x:Key="TermNavActiveBg" Color="#22FFD21A" />
+            <SolidColorBrush x:Key="TermNavActiveLine" Color="#44FFD21A" />
+            <SolidColorBrush x:Key="TermNavActiveInk" Color="#FFD21A" />
+            <SolidColorBrush x:Key="TermBg" Color="#090A0D" />
+            <LinearGradientBrush x:Key="TermHomeBackdrop" StartPoint="0%,0%" EndPoint="25%,100%">
+                <GradientStop Color="#0B111A" Offset="0" />
+                <GradientStop Color="#10151D" Offset="0.55" />
+                <GradientStop Color="#181710" Offset="1" />
+            </LinearGradientBrush>
+            <RadialGradientBrush x:Key="TermHomeGlow" Center="70%,65%" GradientOrigin="70%,65%">
+                <GradientStop Color="#20D6A62D" Offset="0" />
+                <GradientStop Color="#0010151D" Offset="1" />
+            </RadialGradientBrush>
+
+            <SolidColorBrush x:Key="TermSurface" Color="#191C23" />
+            <SolidColorBrush x:Key="TermHeroPanel" Color="#E9090E14" />
+            <SolidColorBrush x:Key="TermSidebar" Color="#111318" />
+            <SolidColorBrush x:Key="TermSurface2" Color="#111318" />
+            <SolidColorBrush x:Key="TermLine" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="TermText" Color="#F5F5F7" />
+            <SolidColorBrush x:Key="TermMuted" Color="#92929E" />
             <SolidColorBrush x:Key="TermWarn" Color="#FBBF24" />
+            <SolidColorBrush x:Key="TermBannerLine" Color="#FBBF24" />
             <SolidColorBrush x:Key="TermErr" Color="#F87171" />
             <SolidColorBrush x:Key="TermPingGood" Color="#4ADE80" />
-            <!-- 0.6.1: switches in TER orange (Semi defaults were green / near-invisible when off) -->
-            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDefaultBackground" Color="#FF8A3D" />
-            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPointeroverBackground" Color="#FF7A45" />
-            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground" Color="#F06A35" />
+            <!-- Future brand selection; retain visible unchecked controls in both themes -->
+            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDefaultBackground" Color="#FFD21A" />
+            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPointeroverBackground" Color="#FFD21A" />
+            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground" Color="#E5BA10" />
             <SolidColorBrush x:Key="ToggleSwitchContainerUnCheckedDefaultBackground" Color="#3A3A41" />
             <SolidColorBrush x:Key="ToggleSwitchContainerUnCheckedPointeroverBackground" Color="#46464E" />
             <SolidColorBrush x:Key="ToggleSwitchContainerUnCheckedPressedBackground" Color="#46464E" />
-            <LinearGradientBrush x:Key="TermAccentBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-                <GradientStop Offset="0" Color="#FFB547" />
-                <GradientStop Offset="1" Color="#FF7A45" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="TermConnectedBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-                <GradientStop Offset="0" Color="#5EEAA0" />
-                <GradientStop Offset="1" Color="#10B981" />
-            </LinearGradientBrush>
+            <SolidColorBrush x:Key="TermAccentBrush" Color="#FFD21A" />
+            <SolidColorBrush x:Key="TermConnectedBrush" Color="#00D995" />
         </ResourceDictionary>
 
         <!-- Light -->
         <ResourceDictionary x:Key="Light">
-            <SolidColorBrush x:Key="TermBg" Color="#F5F5F7" />
+            <LinearGradientBrush x:Key="TermGlobeInnerFade" StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Color="#00FFFFFF" Offset="0" />
+                <GradientStop Color="#FFFFFFFF" Offset="0.13" />
+                <GradientStop Color="#FFFFFFFF" Offset="0.67" />
+                <GradientStop Color="#00FFFFFF" Offset="1" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="TermBrandInk" Color="#090A0D" />
+            <SolidColorBrush x:Key="TermGraphFill" Color="#33FFD21A" />
+            <SolidColorBrush x:Key="TermNavActiveBg" Color="#FFF1A8" />
+            <SolidColorBrush x:Key="TermNavActiveLine" Color="#C6AE58" />
+            <SolidColorBrush x:Key="TermNavActiveInk" Color="#6F5200" />
+            <SolidColorBrush x:Key="TermBg" Color="#F6F7F9" />
+            <LinearGradientBrush x:Key="TermHomeBackdrop" StartPoint="0%,0%" EndPoint="25%,100%">
+                <GradientStop Color="#F3F6FA" Offset="0" />
+                <GradientStop Color="#F6F7F9" Offset="0.55" />
+                <GradientStop Color="#F5F6F8" Offset="1" />
+            </LinearGradientBrush>
+            <RadialGradientBrush x:Key="TermHomeGlow" Center="70%,65%" GradientOrigin="70%,65%">
+                <GradientStop Color="#05AFC5DC" Offset="0" />
+                <GradientStop Color="#00FFFFFF" Offset="1" />
+            </RadialGradientBrush>
+
             <SolidColorBrush x:Key="TermSurface" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="TermHeroPanel" Color="#FCFFFFFF" />
             <SolidColorBrush x:Key="TermSidebar" Color="#B3F6F6F8" />
             <SolidColorBrush x:Key="TermSurface2" Color="#EDEDF0" />
             <SolidColorBrush x:Key="TermLine" Color="#E2E2E6" />
             <SolidColorBrush x:Key="TermText" Color="#111114" />
-            <SolidColorBrush x:Key="TermMuted" Color="#6B6B73" />
+            <SolidColorBrush x:Key="TermMuted" Color="#535E6C" />
             <SolidColorBrush x:Key="TermWarn" Color="#B7791F" />
+            <SolidColorBrush x:Key="TermBannerLine" Color="#D9BC70" />
             <SolidColorBrush x:Key="TermErr" Color="#DC2626" />
             <SolidColorBrush x:Key="TermPingGood" Color="#059669" />
-            <!-- 0.6.1: switches in TER orange (Semi defaults were green / near-invisible when off) -->
-            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDefaultBackground" Color="#FF8A3D" />
-            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPointeroverBackground" Color="#FF7A45" />
-            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground" Color="#F06A35" />
+            <!-- Future brand selection; retain visible unchecked controls in both themes -->
+            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDefaultBackground" Color="#FFD21A" />
+            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPointeroverBackground" Color="#FFD21A" />
+            <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground" Color="#E5BA10" />
             <SolidColorBrush x:Key="ToggleSwitchContainerUnCheckedDefaultBackground" Color="#D3D3DA" />
             <SolidColorBrush x:Key="ToggleSwitchContainerUnCheckedPointeroverBackground" Color="#C6C6CE" />
             <SolidColorBrush x:Key="ToggleSwitchContainerUnCheckedPressedBackground" Color="#C6C6CE" />
-            <LinearGradientBrush x:Key="TermAccentBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-                <GradientStop Offset="0" Color="#FFB547" />
-                <GradientStop Offset="1" Color="#FF7A45" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="TermConnectedBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-                <GradientStop Offset="0" Color="#34D399" />
-                <GradientStop Offset="1" Color="#059669" />
-            </LinearGradientBrush>
+            <SolidColorBrush x:Key="TermAccentBrush" Color="#FFD21A" />
+            <SolidColorBrush x:Key="TermConnectedBrush" Color="#00D995" />
         </ResourceDictionary>
 
     </ResourceDictionary.ThemeDictionaries>
+    <!-- Stable surface + one non-hit-testable highlight: no competing hover backgrounds,
+         scale effects, or opacity changes of the button's entire contents. -->
+    <ControlTheme x:Key="TermStableButton" TargetType="Button">
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Grid>
+                    <ContentPresenter Name="PART_ContentPresenter"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}"
+                        Content="{TemplateBinding Content}"
+                        ContentTemplate="{TemplateBinding ContentTemplate}"
+                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                        RecognizesAccessKey="True" />
+                    <Border Name="PART_Highlight" Background="{DynamicResource TermText}"
+                        CornerRadius="{TemplateBinding CornerRadius}" Opacity="0" IsHitTestVisible="False">
+                        <Border.Transitions>
+                            <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.14" /></Transitions>
+                        </Border.Transitions>
+                    </Border>
+                </Grid>
+            </ControlTemplate>
+        </Setter>
+        <Style Selector="^:pointerover /template/ Border#PART_Highlight">
+            <Setter Property="Opacity" Value="0.045" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#PART_Highlight">
+            <Setter Property="Opacity" Value="0.075" />
+        </Style>
+        <Style Selector="^:disabled">
+            <Setter Property="Opacity" Value="0.45" />
+        </Style>
+    </ControlTheme>
 </ResourceDictionary>

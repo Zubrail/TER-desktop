@@ -16,6 +16,9 @@
     TransparencyLevelHint="Transparent"
     WindowStartupLocation="Manual">
     <Window.Styles>
+        <Style Selector="Button">
+            <Setter Property="Theme" Value="{StaticResource TermStableButton}" />
+        </Style>
         <Style Selector="Button.pop-power">
             <Setter Property="Width" Value="92" />
             <Setter Property="Height" Value="92" />
@@ -33,10 +36,10 @@
             <Setter Property="Width" Value="92" />
             <Setter Property="Height" Value="92" />
             <Setter Property="CornerRadius" Value="46" />
-            <Setter Property="BoxShadow" Value="0 8 22 0 #55FF7A45" />
+            <Setter Property="BoxShadow" Value="0 1 4 0 #14000000" />
         </Style>
         <Style Selector="Border.pop-glow.connected">
-            <Setter Property="BoxShadow" Value="0 8 24 0 #6610B981" />
+            <Setter Property="BoxShadow" Value="0 1 4 0 #14000000" />
         </Style>
         <Style Selector="Button.pop-row">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -64,7 +67,7 @@
             <Setter Property="Padding" Value="14,7" />
             <Setter Property="CornerRadius" Value="14" />
             <Setter Property="Background" Value="{DynamicResource TermAccentBrush}" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource TermBrandInk}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
@@ -136,7 +139,7 @@
                             Height="34"
                             Data="M12 3 L12 12 M6.5 6.5 A8 8 0 1 0 17.5 6.5"
                             Stretch="Uniform"
-                            Stroke="White"
+                            Stroke="{DynamicResource TermBrandInk}"
                             StrokeLineCap="Round"
                             StrokeThickness="2.2" />
                     </Button>
@@ -151,7 +154,7 @@
                         <Ellipse Fill="{DynamicResource TermSurface}" IsVisible="{Binding HasLocationBadge}" />
                         <TextBlock Classes="pop-badge" IsVisible="{Binding HasLocationBadge}" Text="{Binding LocationBadge}" />
                         <Border Background="{DynamicResource TermAccentBrush}" CornerRadius="14" IsVisible="{Binding !HasLocationBadge}">
-                            <Path Width="11" Height="14" Data="M7 0 L0 9 L5 9 L4 16 L11 7 L6 7 Z" Fill="White" Stretch="Uniform" />
+                            <Path Width="11" Height="14" Data="M7 0 L0 9 L5 9 L4 16 L11 7 L6 7 Z" Fill="{DynamicResource TermBrandInk}" Stretch="Uniform" />
                         </Border>
                     </Panel>
                     <StackPanel Grid.Column="1" Margin="10,0" VerticalAlignment="Center">
@@ -166,7 +169,7 @@
                     <Button Classes="pop-row" Classes.selected="{Binding IsAutoChoice}" Command="{Binding SelectLocationCmd}" CommandParameter="">
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <Border Width="22" Height="22" Background="{DynamicResource TermAccentBrush}" CornerRadius="11">
-                                <Path Width="9" Height="12" Data="M7 0 L0 9 L5 9 L4 16 L11 7 L6 7 Z" Fill="White" Stretch="Uniform" />
+                                <Path Width="9" Height="12" Data="M7 0 L0 9 L5 9 L4 16 L11 7 L6 7 Z" Fill="{DynamicResource TermBrandInk}" Stretch="Uniform" />
                             </Border>
                             <TextBlock Classes="pop-title" VerticalAlignment="Center" Text="{Binding Loc.AutoTitle}" />
                         </StackPanel>
@@ -213,7 +216,7 @@
                         </StackPanel>
                     </Grid>
                     <Panel Height="28">
-                        <Path Data="{Binding GraphDownPath}" Fill="#33FF7A45" Stroke="{DynamicResource TermAccentBrush}" StrokeThickness="1.2" StrokeJoin="Round" Stretch="Fill" />
+                        <Path Data="{Binding GraphDownPath}" Fill="{DynamicResource TermGraphFill}" Stroke="{DynamicResource TermAccentBrush}" StrokeThickness="1.2" StrokeJoin="Round" Stretch="Fill" />
                     </Panel>
                 </StackPanel>
             </Border>

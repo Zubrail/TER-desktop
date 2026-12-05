@@ -57,6 +57,7 @@ internal static class TermitusTray
         {
             _window = window;
             _vm = vm;
+            TermitusApplicationMenu.Install();
             LoadAppKit();
 
             var bar = Send(GetClass("NSStatusBar"), Sel("systemStatusBar"));

@@ -260,7 +260,8 @@ public static class TermitusWinUpdate
     }
 
     /// <summary>The whole helper job. <paramref name="sourceDir"/> = the folder that holds the new TER.exe (our own folder).</summary>
-    public static TermitusApplyResult Run(ITermitusApplyFs fs, TermitusApplyArgs a, string sourceDir, string oldVersion)
+    public static TermitusApplyResult Run(ITermitusApplyFs fs, TermitusApplyArgs a, string sourceDir, string oldVersion,
+        Func<IDisposable?>? enterReplacement = null)
     {
         if (!fs.WaitForExit(a.OldPid, WaitOldExit))
         {
@@ -269,6 +270,8 @@ public static class TermitusWinUpdate
             TryStart(fs, new TermitusApplyStep(TermitusApplyStepKind.Start, Path.Combine(a.AppDir, ExeName)));
             return TermitusApplyResult.OldStillRunning;
         }
+        using var replacement = enterReplacement?.Invoke();
+        if (enterReplacement != null && replacement == null) return TermitusApplyResult.Failed;
         if (!fs.Exists(Path.Combine(sourceDir, ExeName)) || !fs.Exists(Path.Combine(a.AppDir, ExeName)))
         {
             return TermitusApplyResult.BadSource;
@@ -468,7 +471,7 @@ public static class TermitusWinUpdate
                 {
                     oldVersion = "prev";
                 }
-                result = Run(new TermitusWinApplyFs(), parsed, own, oldVersion);
+                result = Run(new TermitusWinApplyFs(), parsed, own, oldVersion, TermitusWinInstallGate.TryEnterUpdate);
             }
         }
         catch (Exception)

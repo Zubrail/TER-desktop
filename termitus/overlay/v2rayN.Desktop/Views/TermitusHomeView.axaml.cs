@@ -35,6 +35,7 @@ public partial class TermitusHomeView : ReactiveUserControl<TermitusHomeViewMode
     private TermitusHomeViewModel? _vm;
     private Window? _window;
     private bool _updateStartupConfirmationQueued;
+    private bool _applyingWindowBounds;
     private readonly List<Visual> _watchedAncestors = [];
 
     public TermitusHomeView()
@@ -54,7 +55,7 @@ public partial class TermitusHomeView : ReactiveUserControl<TermitusHomeViewMode
 
         foreach (var (control, name) in new (Control, string)[]
                  {
-                     (pageHome, "home"), (pagePicker, "servers"), (pageSettings, "settings"),
+                     (pageHome, "home"), (pagePicker, "servers"), (pageSettings, "settings"), (pageStats, "stats"), (pageRouting, "routing"),
                      (pageAccount, "account"), (pageSupport, "support"),
                      (firstRun, "first-run"), (frChoice, "fr-choice"), (frWaiting, "fr-waiting"), (frLink, "fr-link"),
                      (logoutSheet, "logout-sheet"), (paySheet, "pay-sheet"), (acctSheet, "acct-sheet"),
@@ -200,21 +201,15 @@ public partial class TermitusHomeView : ReactiveUserControl<TermitusHomeViewMode
         {
             MeasureFirstFrame(name);
         }
-        if (TermitusMotion.Reduced || page.RenderTransform is not TranslateTransform tt)
-        {
-            return;
-        }
-        // Local values + Transitions (not an Animation with fill modes): jump to the start
-        // state with transitions off, switch them on, set the end state -> it animates
-        // from start to end and simply stays there. No first-frame flash.
+        // A tab switch is already an immediate state change. Resetting page opacity to zero
+        // here produced a full-page flash on every click, independently of button hover.
         page.Transitions = null;
-        tt.Transitions = null;
-        page.Opacity = 0;
-        tt.Y = PageInOffset;
-        page.Transitions = [new DoubleTransition { Property = OpacityProperty, Duration = PageIn, Easing = PageEasing }];
-        tt.Transitions = [new DoubleTransition { Property = TranslateTransform.YProperty, Duration = PageIn, Easing = PageEasing }];
         page.Opacity = 1;
-        tt.Y = 0;
+        if (page.RenderTransform is TranslateTransform tt)
+        {
+            tt.Transitions = null;
+            tt.Y = 0;
+        }
     }
 
     /// <summary>Page appeared -> second animation frame = its first layout + render are done.</summary>
@@ -396,6 +391,13 @@ public partial class TermitusHomeView : ReactiveUserControl<TermitusHomeViewMode
     {
         UnhookWindow();
         _window = TopLevel.GetTopLevel(this) as Window;
+        _window?.AddHandler(KeyDownEvent, OnFullScreenKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        if (OperatingSystem.IsWindows() && _window != null)
+        {
+            _window.ScalingChanged += OnWindowWorkAreaChanged;
+            _window.PositionChanged += OnWindowPositionChanged;
+            _window.Screens.Changed += OnWindowWorkAreaChanged;
+        }
         // Every ancestor's IsVisible (the advanced UI hides our ContentControl), and the
         // window itself (last ancestor: IsVisible = tray, WindowState = minimized).
         for (var v = this.GetVisualParent(); v != null; v = v.GetVisualParent())
@@ -404,6 +406,7 @@ public partial class TermitusHomeView : ReactiveUserControl<TermitusHomeViewMode
             _watchedAncestors.Add(v);
         }
         UpdateUiActive();
+        ApplyWindowBounds();
         ApplyTranslucency();
     }
 
@@ -441,8 +444,33 @@ public partial class TermitusHomeView : ReactiveUserControl<TermitusHomeViewMode
         }
     }
 
+    private void OnFullScreenKeyDown(object? sender, KeyEventArgs e)
+    {
+        // TER owns the native menu; retain standard window shortcuts even if traffic lights are covered.
+        if (OperatingSystem.IsMacOS() && e.Key == Key.M && e.KeyModifiers == KeyModifiers.Meta && _window != null)
+        {
+            e.Handled = true;
+            _window.WindowState = WindowState.Minimized;
+            return;
+        }
+        if (OperatingSystem.IsMacOS() && e.Key == Key.F &&
+            e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Meta) && _window != null)
+        {
+            e.Handled = true;
+            _window.WindowState = _window.WindowState == WindowState.FullScreen
+                ? WindowState.Normal : WindowState.FullScreen;
+        }
+    }
+
     private void UnhookWindow()
     {
+        _window?.RemoveHandler(KeyDownEvent, OnFullScreenKeyDown);
+        if (OperatingSystem.IsWindows() && _window != null)
+        {
+            _window.ScalingChanged -= OnWindowWorkAreaChanged;
+            _window.PositionChanged -= OnWindowPositionChanged;
+            _window.Screens.Changed -= OnWindowWorkAreaChanged;
+        }
         _window = null;
         foreach (var v in _watchedAncestors)
         {
@@ -451,8 +479,44 @@ public partial class TermitusHomeView : ReactiveUserControl<TermitusHomeViewMode
         _watchedAncestors.Clear();
     }
 
+    private void ApplyWindowBounds()
+    {
+        if (_window == null || _applyingWindowBounds) return;
+        // Native MaxWidth/Height also constrains macOS fullscreen, producing letterboxing.
+        // Clamp ordinary resizing only; explicit maximize/fullscreen remains owned by the OS.
+        _applyingWindowBounds = true;
+        try
+        {
+            var limits = new TermitusWindowLimits(780, 600, 1100, 800);
+            if (OperatingSystem.IsWindows())
+            {
+                var screen = _window.Screens.ScreenFromWindow(_window) ?? _window.Screens.Primary;
+                if (screen != null)
+                {
+                    var frame = (_window.FrameSize ?? _window.ClientSize) - _window.ClientSize;
+                    limits = TermitusWindowBounds.ForWorkingArea(screen.WorkingArea.Width, screen.WorkingArea.Height,
+                        screen.Scaling, frame.Width, frame.Height);
+                }
+                _window.MinWidth = limits.MinWidth;
+                _window.MinHeight = limits.MinHeight;
+            }
+            if (_window.WindowState != WindowState.Normal) return;
+            if (_window.Bounds.Width > limits.MaxWidth) _window.Width = limits.MaxWidth;
+            if (_window.Bounds.Height > limits.MaxHeight) _window.Height = limits.MaxHeight;
+        }
+        finally { _applyingWindowBounds = false; }
+    }
+
+    private void OnWindowWorkAreaChanged(object? sender, EventArgs e)
+        => Dispatcher.UIThread.Post(ApplyWindowBounds, DispatcherPriority.Background);
+
+    private void OnWindowPositionChanged(object? sender, PixelPointEventArgs e)
+        => Dispatcher.UIThread.Post(ApplyWindowBounds, DispatcherPriority.Background);
+
     private void OnAncestorChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (sender == _window && (e.Property == Window.WindowStateProperty || e.Property == BoundsProperty))
+            Dispatcher.UIThread.Post(ApplyWindowBounds, DispatcherPriority.Background);
         if (e.Property == TopLevel.ActualTransparencyLevelProperty || e.Property == ThemeVariantScope.ActualThemeVariantProperty)
         {
             Dispatcher.UIThread.Post(ApplyTranslucency, DispatcherPriority.Background);
@@ -486,4 +550,6 @@ public partial class TermitusHomeView : ReactiveUserControl<TermitusHomeViewMode
     }
 
     #endregion Window visibility -> VM.UiActive
+
+
 }

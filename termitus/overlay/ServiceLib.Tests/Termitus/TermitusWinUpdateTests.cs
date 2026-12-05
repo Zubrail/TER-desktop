@@ -121,6 +121,7 @@ public class TermitusWinUpdateTests
         public bool CopyFails;
         public bool BackRenameFails;
         public bool NewStartFails;
+        public Action? OnStart;
         public bool CopyCreatesExe = true;
         public bool CopyDropsOne;
         public bool CopyThrowsOther;
@@ -189,6 +190,7 @@ public class TermitusWinUpdateTests
         {
             exe = FixturePath(exe);
             Log.Add($"start {exe}");
+            OnStart?.Invoke();
             if (NewStartFails && exe.StartsWith("/apps/TER") && Present.Contains("/apps/TER/NEWMARK"))
             {
                 throw new InvalidOperationException("cannot start");
@@ -205,6 +207,36 @@ public class TermitusWinUpdateTests
     }
 
     private static readonly TermitusApplyArgs Args = new("/apps/TER", 42);
+
+    [Test]
+    public async Task Run_ConcurrentInstallerDeniesReplacementBeforeAnyMutation()
+    {
+        var fs = NewFs();
+        var result = TermitusWinUpdate.Run(fs, Args, "/upd/0.6.5/TER", "0.6.4", () => null);
+        await Assert.That(result).IsEqualTo(TermitusApplyResult.Failed);
+        await Assert.That(fs.Log.ToArray()).IsEquivalentTo(new[] { "wait" });
+        await Assert.That(fs.Present.Contains("/apps/TER/TER.exe")).IsTrue();
+    }
+
+    private sealed class TestLease : IDisposable
+    {
+        public bool Held = true;
+        public void Dispose() => Held = false;
+    }
+
+    [Test]
+    public async Task Run_HoldsReplacementLockThroughRollbackAndProcessStart()
+    {
+        var fs = NewFs();
+        fs.CopyFails = true;
+        var lease = new TestLease();
+        var heldAtStart = false;
+        fs.OnStart = () => heldAtStart = lease.Held;
+        var result = TermitusWinUpdate.Run(fs, Args, "/upd/0.6.5/TER", "0.6.4", () => lease);
+        await Assert.That(result).IsEqualTo(TermitusApplyResult.RolledBack);
+        await Assert.That(heldAtStart).IsTrue();
+        await Assert.That(lease.Held).IsFalse();
+    }
 
     [Test]
     public async Task Run_Success_RenamesCopiesStartsNew()

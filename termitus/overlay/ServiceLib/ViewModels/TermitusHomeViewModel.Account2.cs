@@ -179,13 +179,12 @@ public partial class TermitusHomeViewModel
             }
             return Task.CompletedTask;
         });
-        // «Войти заново»: the normal log-out sheet, and once logged out the Telegram sign-in starts by itself.
-        AcctReloginCmd = ReactiveCommand.CreateFromTask(() =>
+        // A guest must retain its working tunnel while opening Telegram.
+        AcctReloginCmd = ReactiveCommand.CreateFromTask(() => Bg(async () =>
         {
-            _reloginAfterLogout = true;
-            ShowLogoutConfirm = true;
-            return Task.CompletedTask;
-        });
+            if (TermitusSettings.TrialCode.IsNotEmpty()) await BindTrialAsync();
+            else await LoginWithTelegramAsync();
+        }));
         Acct2RetryCmd = ReactiveCommand.CreateFromTask(() => Bg(() => Acct2LoadAsync(force: true)));
 
         this.WhenAnyValue(x => x.AcctRenameText).Subscribe(t =>

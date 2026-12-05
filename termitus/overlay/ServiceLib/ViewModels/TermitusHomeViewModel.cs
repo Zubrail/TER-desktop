@@ -82,6 +82,8 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     private int _supportTickRunning;
     private DateTime _supportLastPoll = DateTime.MinValue;
     private int _localSeq;
+    private int _supportSendBusy;
+    private readonly TermitusSupportRequestIdentity _supportRequestIdentity = new();
     private volatile bool _supportOffline;     // last poll got no usable answer (0.4.1)
     private volatile bool _supportCanType;
     private volatile bool _loggingOut;
@@ -107,6 +109,11 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     [Reactive] public partial bool IsConnected { get; set; }
     [Reactive] public partial bool IsConnecting { get; set; }
     [Reactive] public partial bool IsBusy { get; set; }
+    [Reactive] public partial bool IsDisconnecting { get; set; }
+    [Reactive] public partial bool FutureOn { get; set; }
+    [Reactive] public partial bool FutureBusy { get; set; }
+    [Reactive] public partial bool FutureWarn { get; set; }
+    [Reactive] public partial string FutureStatusText { get; set; } = string.Empty;
 
     [Reactive] public partial string StatusText { get; set; }
     [Reactive] public partial bool StatusWarn { get; set; }
@@ -123,6 +130,8 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     [Reactive] public partial bool ShowPicker { get; set; }
     [Reactive] public partial bool ShowHome { get; set; }
     [Reactive] public partial bool ShowSettings { get; set; }
+    [Reactive] public partial bool ShowStats { get; set; }
+    [Reactive] public partial bool ShowRouting { get; set; }
     [Reactive] public partial bool ShowSupport { get; set; }
     [Reactive] public partial bool ShowAccount { get; set; }
 
@@ -159,6 +168,11 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     [Reactive] public partial bool IsAutoChoice { get; set; }
     [Reactive] public partial string AutoCaption { get; set; }
     public ObservableCollection<TermitusLocationRow> Locations { get; } = [];
+    // Display-only filter: tray, automatic selection and the complete manual
+    // location collection remain unchanged.
+    [Reactive] public partial string ServerSearch { get; set; } = string.Empty;
+    [Reactive] public partial bool NoServerMatches { get; set; }
+    public ObservableCollection<TermitusLocationRow> FilteredLocations { get; } = [];
     public IReadOnlyList<TermitusKbItem> KnowledgeBase { get; } = TermitusKbItem.All;
 
     [Reactive] public partial string SubscriptionInput { get; set; }
@@ -253,6 +267,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         _config = AppManager.Instance.Config;
 
         StatusText = Loc.TapToConnect;
+        FutureStatusText = Loc.Disconnected;
         SubStatusText = string.Empty;
         LocationName = Loc.LocationAuto;
         LocationBadge = AutoBadge;
@@ -393,6 +408,13 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         this.WhenAnyValue(x => x.SupportCanType, x => x.IsSupportSending, (can, sending) => can && !sending)
             .Subscribe(v => SupportSendEnabled = v);
 
+        this.WhenAnyValue(x => x.IsConnected, x => x.IsConnecting, x => x.IsDisconnecting,
+                x => x.StatusWarn, x => x.SubChipExpired, x => x.ShowConnError)
+            .Subscribe(_ => UpdateFuturePresentation());
+
+        this.WhenAnyValue(x => x.ServerSearch)
+            .Subscribe(_ => FilterServerRows());
+
         OpenPickerCmd = ReactiveCommand.CreateFromTask(async () => await NavigateAsync("servers"));
         ClosePickerCmd = ReactiveCommand.CreateFromTask(async () => await NavigateAsync("home"));
         NavCmd = ReactiveCommand.CreateFromTask<string>(NavigateAsync);
@@ -505,6 +527,8 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             }
 
             await RefreshStateAsync();
+            if (TermitusHandoverStore.Load() != null)
+                OnUi(() => TrialBindStatus = Loc.LoginWaiting);
             _ = TunStartupAsync();
             _ = Task.Delay(2500).ContinueWith(_ => AskAboutCrashAsync()); // 0.6.5: a crash file from the last run -> ask, never send by itself
         }
@@ -529,6 +553,9 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         }
         var server = hasProfiles ? await ConfigHandler.GetDefaultServer(_config) : null;
         var connected = _connected;
+        // Same existing process observation used by GuardTick, not a new
+        // internet probe. Requested/proxy state alone must never paint green.
+        var engineAlive = CoreManager.Instance.TermitusCoreAlive() == true;
         var busy = _busy || _recovering;
         var interrupted = _interrupted;
         var guardTitle = _guardTitle;
@@ -540,7 +567,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             ShowFirstRun = !hasProfiles;
             UpdateLocation(server);
 
-            IsConnected = connected && !interrupted;
+            IsConnected = connected && engineAlive && !interrupted;
             if (!busy)
             {
                 if (guardTitle != null)
@@ -553,7 +580,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 else
                 {
                     StatusWarn = false;
-                    StatusText = connected ? Loc.Connected : Loc.TapToConnect;
+                    StatusText = connected ? (engineAlive ? Loc.Connected : Loc.Connecting) : Loc.TapToConnect;
                     if (!connected)
                     {
                         SubStatusText = string.Empty;
@@ -563,9 +590,10 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         });
 
         await RenderAccountAsync();
-        UpdateLiveForState(connected && !interrupted);
-
-        if (connected && !interrupted && guardTitle == null)
+        // Keep the existing live metrics and session owners wired to actual
+        // engine state. The new presentation must not disconnect these timers.
+        UpdateLiveForState(connected && engineAlive && !interrupted);
+        if (connected && engineAlive && !interrupted && guardTitle == null)
         {
             StartSessionTimer();
         }
@@ -573,9 +601,29 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         {
             StopSessionTimer();
         }
+        OnUi(UpdateFuturePresentation);
     }
 
     #region Connect
+
+    private void UpdateFuturePresentation()
+    {
+            var presentation = TermitusConnectionPresentation.Resolve(_connected, IsConnected,
+                IsConnecting, IsDisconnecting, _noConn, SubChipExpired, StatusWarn || ShowConnError);
+            FutureOn = presentation == TermitusConnectionState.On;
+            FutureBusy = presentation is TermitusConnectionState.Connecting or TermitusConnectionState.Disconnecting;
+            FutureWarn = presentation is TermitusConnectionState.Error or TermitusConnectionState.NoConnection or TermitusConnectionState.NoAccess;
+            FutureStatusText = presentation switch
+            {
+                TermitusConnectionState.Disconnecting => Loc.Disconnecting,
+                TermitusConnectionState.Connecting => Loc.Connecting,
+                TermitusConnectionState.NoConnection => Loc.NoConnectionShort,
+                TermitusConnectionState.NoAccess => Loc.StatusExpired,
+                TermitusConnectionState.Error => StatusWarn ? StatusText : Loc.PopWarn,
+                TermitusConnectionState.On => Loc.Connected,
+                _ => Loc.Disconnected,
+            };
+    }
 
     private async Task ToggleConnectAsync()
     {
@@ -676,8 +724,26 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         if (server == null || !_delays.TryGetValue(server.IndexId, out var ms) || ms <= 0)
         {
             OnUi(() => StatusText = Loc.FindingBestServer);
+            // An approved idle handover deliberately selected a target account.
+            // Its explicit Connect must not fall back to the old trial's global best.
+            var pending = TermitusHandoverStore.Load();
+            var target = pending?.SubscriptionUrl == null ? null
+                : (await AppManager.Instance.SubItems()).FirstOrDefault(s => s.Url == pending.SubscriptionUrl);
+            var pendingTarget = server != null && target?.Id == server.Subid
+                && pending!.TrialIdentity == TermitusHandoverStore.Identity(TermitusSettings.TrialCode);
             await TestAllAsync();
-            server = await ApplyChoiceAsync();
+            if (pendingTarget)
+            {
+                server = (await AppManager.Instance.ProfileItems(target!.Id))
+                    .Where(p => _delays.TryGetValue(p.IndexId, out var delay) && delay > 0)
+                    .OrderBy(p => _delays[p.IndexId]).FirstOrDefault();
+                if (TermitusHandoverStore.Load() != pending
+                    || pending!.TrialIdentity != TermitusHandoverStore.Identity(TermitusSettings.TrialCode)
+                    || !(await AppManager.Instance.SubItems()).Any(s => s.Id == target.Id && s.Url == pending.SubscriptionUrl))
+                    server = null;
+                if (server != null) await ConfigHandler.SetDefaultServerIndex(_config, server.IndexId);
+            }
+            else server = await ApplyChoiceAsync();
             if (server == null)
             {
                 OnUi(() =>
@@ -736,17 +802,28 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         {
             OnUi(() => SubStatusText = Loc.TunSkipped);
         }
+        await ResumeApprovedHandoverAfterConnectAsync();
     }
 
     private async Task DisconnectAsync()
     {
         SetBusy(true);
-        ResetGuard();
-        PublishSysProxy(ESysProxyType.ForcedClear);
-        await CoreManager.Instance.CoreStop();
-        _connected = false;
-        SetBusy(false);
-        await RefreshStateAsync();
+        OnUi(() => IsDisconnecting = true);
+        try
+        {
+            // Present the in-progress state without delaying core cleanup on
+            // account refresh/network I/O from RefreshStateAsync.
+            ResetGuard();
+            PublishSysProxy(ESysProxyType.ForcedClear);
+            await CoreManager.Instance.CoreStop();
+            _connected = false;
+        }
+        finally
+        {
+            OnUi(() => IsDisconnecting = false);
+            SetBusy(false);
+            await RefreshStateAsync();
+        }
     }
 
     /// <summary>
@@ -916,6 +993,13 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             }
 
             var alive = CoreManager.Instance.TermitusCoreAlive() == true;
+            // Startup can render before upstream has launched the core. Reuse
+            // the existing guard observation to refresh presentation on that
+            // transition, even when no recovery action is otherwise needed.
+            if (!_interrupted && IsConnected != alive)
+            {
+                await RefreshStateAsync();
+            }
             if (alive && _interrupted)
             {
                 // Core is back (slow retry or an upstream reload): lift the loud state.
@@ -1247,44 +1331,23 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         SetBusy(true);
         OnUi(() => FirstRunStatus = Loc.Importing);
 
+        var originalIndex = _config.IndexId;
+        var wasConnected = _connected;
         try
         {
-            var ret = await ConfigHandler.AddSubItem(_config, url);
-            if (ret != 0)
-            {
-                NoticeManager.Instance.Enqueue(Loc.ImportFailed);
-                OnUi(() => FirstRunStatus = Loc.ImportFailed);
-                return false;
-            }
-
-            // Download + parse the subscription (base64 list of all our transports).
-            // Direct (blProxy=false): nothing is connected yet on first run.
-            await _main.UpdateSubscriptionProcess("", false);
-
-            // Right after «Войти через Telegram» the backend provisions keys in the
-            // background: the subscription can be empty for 1–2 min. Ask again.
-            foreach (var wait in fromLogin ? TermitusLogin.EmptySubscriptionRetries : Array.Empty<TimeSpan>())
-            {
-                if (await HasProfilesAsync())
-                {
-                    break;
-                }
-                OnUi(() =>
-                {
-                    FirstRunStatus = Loc.PreparingServers;
-                    LoginWaitingTitle = Loc.PreparingServers;
-                });
-                await Task.Delay(wait);
-                await _main.UpdateSubscriptionProcess("", false);
-            }
-
-            if (!await HasProfilesAsync())
+            // Refresh only the requested feed. Existing profiles cannot prove that
+            // this new account imported successfully, and must stay connected.
+            var target = await TermitusTargetImport.StageAsync(_config, url, _connected,
+                fromLogin ? TermitusLogin.EmptySubscriptionRetries : [],
+                wait => Task.Delay(wait));
+            if (target.Count == 0)
             {
                 NoticeManager.Instance.Enqueue(Loc.ImportNoServers);
                 OnUi(() => FirstRunStatus = Loc.ImportNoServers);
                 return false;
             }
-
+            // Pin selection to the imported account, not the global fastest trial.
+            await ConfigHandler.SetDefaultServerIndex(_config, target[0].IndexId);
             OnUi(() =>
             {
                 SubscriptionInput = string.Empty;
@@ -1297,16 +1360,34 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             await RefreshStateAsync();
             OnUi(() => StatusText = Loc.FindingBestServer);
             await TestAllAsync();
-            await ApplyChoiceAsync();
+            var chosen = target.OrderBy(p => _delays.TryGetValue(p.IndexId, out var ms) && ms > 0 ? ms : long.MaxValue).First();
+            await ConfigHandler.SetDefaultServerIndex(_config, chosen.IndexId);
             if (!_delays.Values.Any(v => v > 0))
             {
                 OnUi(() => SubStatusText = Loc.NoServerResponds);
+            }
+            if (wasConnected)
+            {
+                await _main.Reload();
+                await Task.Delay(500);
+                var core = CoreManager.Instance;
+                var running = core.TermitusCoreRunFor(chosen.IndexId);
+                if (!_connected || _config.IndexId != chosen.IndexId || running == null
+                    || !await ProbeTunnelAsync() || !_connected || _config.IndexId != chosen.IndexId
+                    || !core.TermitusCoreRunMatches(chosen.IndexId, running.Value))
+                    throw new InvalidOperationException("Replacement tunnel unavailable");
             }
             _ = RefreshAccountAsync(manual: false); // account page + support chat for the new subscription
             return true;
         }
         catch (Exception ex)
         {
+            if (wasConnected && originalIndex.IsNotEmpty()
+                && await AppManager.Instance.GetProfileItem(originalIndex) != null)
+            {
+                await ConfigHandler.SetDefaultServerIndex(_config, originalIndex);
+                await _main.Reload();
+            }
             // Type only: upstream exception texts can carry the URL.
             Logging.SaveLog($"{_tag}: import failed ({ex.GetType().Name})");
             NoticeManager.Instance.Enqueue(Loc.ImportFailed);
@@ -1483,6 +1564,8 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         ShowHome = page == "home";
         ShowPicker = page == "servers";
         ShowSettings = page == "settings";
+        ShowStats = page == "stats";
+        ShowRouting = page == "routing";
         ShowSupport = page == "support";
         ShowAccount = page == "account";
         ShowCheck = page == "check";
@@ -1491,6 +1574,8 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         {
             "servers" => OpenPickerAsync,
             "settings" => LoadSettingsAsync,
+            "routing" => LoadSettingsAsync,
+            "stats" => async () => { TickSession(); await RefreshStateAsync(); },
             "home" => async () =>
             {
                 TickSession();
@@ -1577,20 +1662,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     #region Account
 
     /// <summary>The subscription the account page talks about: the one the current server came from.</summary>
-    private async Task<SubItem?> CurrentSubAsync()
-    {
-        var subs = (await AppManager.Instance.SubItems() ?? [])
-            .Where(s => s.Enabled && s.Url.IsNotEmpty()
-                && (s.Url.StartsWith(Global.HttpsProtocol) || s.Url.StartsWith(Global.HttpProtocol)))
-            .OrderBy(s => s.Sort)
-            .ToList();
-        if (subs.Count <= 1)
-        {
-            return subs.FirstOrDefault();
-        }
-        var server = await ConfigHandler.GetDefaultServer(_config);
-        return subs.FirstOrDefault(s => s.Id == server?.Subid) ?? subs.First();
-    }
+    private Task<SubItem?> CurrentSubAsync() => TermitusAccount.CurrentSubscriptionAsync(_config);
 
     /// <summary>
     /// Account page opened: show the cache at once; ask the server again when the data is
@@ -1805,7 +1877,10 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     /// </summary>
     private async Task LogoutAsync()
     {
-        if (_loggingOut || IsServerRefreshing)
+        // The supported upstream importer cannot cancel a download already in
+        // flight. Keep explicit logout available after Cancel has finished, so
+        // stale imports cannot recreate credential rows after logout deletes them.
+        if (_loggingOut || IsServerRefreshing || _busy || TrialBindBusy || _loginCts != null || IsLoginImporting)
         {
             return;
         }
@@ -1822,6 +1897,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 // finished on its own
             }
 
+            TermitusHandoverStore.Clear();
             // 1) Disconnect (proxy off + core stop), like «Отключиться».
             ResetGuard();
             _connected = false;
@@ -1847,6 +1923,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             // 3) Our caches.
             await TermitusAccount.ClearCacheAsync();
             TermitusSupport.ClearState();
+            _supportRequestIdentity.Clear();
             TermitusLocations.ClearChoice();
             _choice = TermitusLocations.AutoKey;
             _delays.Clear();
@@ -1881,7 +1958,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 FirstRunStatus = Loc.LoggedOut;
                 IsAutoChoice = true;
                 ShowHome = true;
-                ShowPicker = ShowSettings = ShowSupport = ShowAccount = false;
+                ShowPicker = ShowSettings = ShowStats = ShowRouting = ShowSupport = ShowAccount = false;
             });
             OnUi(() => Locations.Clear());
             PublishSupport();
@@ -2014,6 +2091,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
         int? port = _connected ? AppManager.Instance.GetLocalPort(EInboundProtocol.socks) : null;
         var fetch = await TermitusSupport.FetchAsync(sub, full ? null : state.LastKnownId, port, CancellationToken.None);
+        if (_loggingOut || !ReferenceEquals(state, _supportState) || !TermitusSupport.SameSubscription(sub, await CurrentSubAsync())) return;
         if (fetch.Availability is TermitusSupportAvailability.Unknown or TermitusSupportAvailability.Offline)
         {
             // No connection (or 5xx): keep the messages we have, say so calmly, offer «Повторить».
@@ -2127,7 +2205,14 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
     private async Task SendSupportAsync()
     {
-        if (IsSupportSending || !_supportCanType)
+        if (Interlocked.CompareExchange(ref _supportSendBusy, 1, 0) != 0) return;
+        try { await SendSupportCoreAsync(); }
+        finally { Volatile.Write(ref _supportSendBusy, 0); }
+    }
+
+    private async Task SendSupportCoreAsync()
+    {
+        if (_loggingOut || IsSupportSending || !_supportCanType)
         {
             return;
         }
@@ -2165,14 +2250,20 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         var res = new TermitusSendResult(TermitusSendKind.Failed);
         try
         {
-            res = await TermitusSupport.SendAsync(sub, text, port, CancellationToken.None);
+            res = await TermitusSupport.SendAsync(sub, text, port, CancellationToken.None, _supportRequestIdentity.For(sub.Url, text));
         }
         catch (Exception ex)
         {
             Logging.SaveLog($"{_tag}: support send failed ({ex.GetType().Name})");
         }
 
+        if (_loggingOut || !TermitusSupport.SameSubscription(sub, await CurrentSubAsync()))
+        {
+            OnUi(() => IsSupportSending = false);
+            return;
+        }
         var ok = res.Kind == TermitusSendKind.Ok;
+        if (ok) _supportRequestIdentity.Clear();
         lock (_chatLock)
         {
             var rest = _chat.Where(m => m.Id != local.Id).ToList();
@@ -2335,6 +2426,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         {
             IsAutoChoice = _choice == TermitusLocations.AutoKey;
             ShowPicker = false;
+            ShowStats = ShowRouting = false;
             ShowHome = true;
         });
 
@@ -2362,6 +2454,17 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         }
         await BuildRowsAsync();
         await RefreshStateAsync();
+    }
+
+    private void FilterServerRows()
+    {
+        var query = (ServerSearch ?? string.Empty).Trim();
+        var visible = Locations.Where(r => query.Length == 0
+            || r.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            || r.Badge.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || r.Caption.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        TermitusCollections.Sync(FilteredLocations, visible, r => r.Key, r => r.Key, r => r, (current, row) => { });
+        NoServerMatches = visible.Count == 0 && query.Length > 0;
     }
 
     private async Task BuildRowsAsync()
@@ -2400,6 +2503,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         {
             // In place: unchanged rows keep their controls (was Clear()+Add() = every row rebuilt).
             TermitusCollections.Sync(Locations, rows, r => r.Key, d => d.Key, d => new TermitusLocationRow(d), (r, d) => r.Update(d));
+            FilterServerRows();
             AutoCaption = autoCaption;
             IsAutoChoice = _choice == TermitusLocations.AutoKey;
         });
@@ -2534,7 +2638,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     /// </summary>
     private void TickSession()
     {
-        if (_sessionTimer == null || !_connected || _recovering || _interrupted || _guardTitle != null || !ShowHome || !UiActive)
+        if (_sessionTimer == null || !_connected || _recovering || _interrupted || _guardTitle != null || !(ShowHome || ShowStats) || !UiActive)
         {
             return;
         }

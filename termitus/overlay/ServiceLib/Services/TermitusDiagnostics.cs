@@ -210,6 +210,8 @@ public sealed class TermitusReportDraft
     [JsonPropertyName("text")] public string Text { get; set; } = string.Empty;
     [JsonPropertyName("attach")] public bool Attach { get; set; } = true;
     [JsonPropertyName("pending")] public bool Pending { get; set; }
+    [JsonPropertyName("request_id")] public string? RequestId { get; set; }
+    [JsonPropertyName("request_fingerprint")] public string? RequestFingerprint { get; set; }
 
     public static TermitusReportDraft? Load()
     {

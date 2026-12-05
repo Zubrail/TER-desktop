@@ -543,6 +543,18 @@ public static class TermitusAccount
     /// successful upstream string download. Records the headers only when the URL is one
     /// of the user's subscriptions (main URL, no converter). Never throws, never logs the URL.
     /// </summary>
+    /// <summary>The selected subscription; shared by rendering and download cache writes.</summary>
+    public static async Task<SubItem?> CurrentSubscriptionAsync(Config config)
+    {
+        var subs = (await AppManager.Instance.SubItems() ?? [])
+            .Where(s => s.Enabled && s.Url.IsNotEmpty()
+                && (s.Url.StartsWith(Global.HttpsProtocol) || s.Url.StartsWith(Global.HttpProtocol)))
+            .OrderBy(s => s.Sort).ToList();
+        if (subs.Count <= 1) return subs.FirstOrDefault();
+        var server = await ConfigHandler.GetDefaultServer(config);
+        return subs.FirstOrDefault(s => s.Id == server?.Subid) ?? subs.First();
+    }
+
     public static async Task OnDownloadedAsync(string url, HttpResponseMessage response)
     {
         try
@@ -551,9 +563,9 @@ public static class TermitusAccount
             var sub = subs.FirstOrDefault(s => s.ConvertTarget.IsNullOrEmpty()
                 && s.Url.IsNotEmpty()
                 && Utils.GetPunycode(s.Url.TrimEx()) == url);
-            if (sub == null)
+            if (sub == null || (await CurrentSubscriptionAsync(AppManager.Instance.Config))?.Id != sub.Id)
             {
-                return;
+                return; // A staged/background feed must not replace the selected account's single cache.
             }
             var ui = Header(response, HeaderUserInfo);
             var title = Header(response, HeaderProfileTitle);
@@ -592,8 +604,11 @@ public static class TermitusAccount
                 var ui = Header(resp, HeaderUserInfo);
                 var title = Header(resp, HeaderProfileTitle);
                 var support = Header(resp, HeaderSupportUrl);
-                await UpdateCacheAsync(old => WithHeaders(old, sub.Id, ui, title, support, DateTimeOffset.UtcNow));
-                updated = true;
+                if ((await CurrentSubscriptionAsync(AppManager.Instance.Config))?.Id == sub.Id)
+                {
+                    await UpdateCacheAsync(old => WithHeaders(old, sub.Id, ui, title, support, DateTimeOffset.UtcNow));
+                    updated = true;
+                }
             }
             else
             {
@@ -625,7 +640,7 @@ public static class TermitusAccount
                     dto = null;
                 }
             }
-            if (dto != null)
+            if (dto != null && (await CurrentSubscriptionAsync(AppManager.Instance.Config))?.Id == sub.Id)
             {
                 await UpdateCacheAsync(old =>
                 {

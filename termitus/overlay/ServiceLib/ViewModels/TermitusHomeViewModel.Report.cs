@@ -47,6 +47,8 @@ public partial class TermitusHomeViewModel
     public EventChannel<string> ReportCopyRequested { get; } = new();
 
     private string? _reportChip;
+    private int _reportSendBusy;
+    private readonly TermitusSupportRequestIdentity _reportRequestIdentity = new();
     private volatile string _serverDesc = "—";
     private static readonly TimeSpan CheckFreshFor = TimeSpan.FromMinutes(30);
 
@@ -127,6 +129,7 @@ public partial class TermitusHomeViewModel
     public async Task OpenReportAsync(string? chip)
     {
         var draft = TermitusReportDraft.Load();
+        _reportRequestIdentity.Restore(draft?.RequestId, draft?.RequestFingerprint);
         _reportChip = chip ?? (draft?.Chip is { } c && TermitusReport.ChipIds.Contains(c) && draft.Text.Length > 0 ? c : null);
         var text = draft?.Text ?? string.Empty;
         var attach = draft?.Attach ?? true;
@@ -198,7 +201,7 @@ public partial class TermitusHomeViewModel
         }
         if (!ReportSent && (ReportText.Trim().Length > 0))
         {
-            new TermitusReportDraft { Chip = _reportChip ?? "other", Text = ReportText, Attach = ReportAttach, Pending = ReportOffline }.Save();
+            new TermitusReportDraft { Chip = _reportChip ?? "other", Text = ReportText, Attach = ReportAttach, Pending = ReportOffline, RequestId = _reportRequestIdentity.RequestId, RequestFingerprint = _reportRequestIdentity.Fingerprint }.Save();
         }
         else if (!ReportOffline)
         {
@@ -257,7 +260,14 @@ public partial class TermitusHomeViewModel
 
     private async Task SendReportAsync()
     {
-        if (ReportSending || !ReportCanSend)
+        if (Interlocked.CompareExchange(ref _reportSendBusy, 1, 0) != 0) return;
+        try { await SendReportCoreAsync(); }
+        finally { Volatile.Write(ref _reportSendBusy, 0); }
+    }
+
+    private async Task SendReportCoreAsync()
+    {
+        if (_loggingOut || ReportSending || !ReportCanSend)
         {
             return;
         }
@@ -268,7 +278,8 @@ public partial class TermitusHomeViewModel
             OnUi(() => SetReportStage(ReportStage.Bot));
             return;
         }
-        new TermitusReportDraft { Chip = _reportChip ?? "other", Text = ReportText, Attach = ReportAttach, Pending = true }.Save();
+        var requestId = _reportRequestIdentity.For(sub.Url, message);
+        new TermitusReportDraft { Chip = _reportChip ?? "other", Text = ReportText, Attach = ReportAttach, Pending = true, RequestId = requestId, RequestFingerprint = _reportRequestIdentity.Fingerprint }.Save();
         OnUi(() =>
         {
             SetReportStage(ReportStage.Sending);
@@ -279,17 +290,23 @@ public partial class TermitusHomeViewModel
         var res = new TermitusSendResult(TermitusSendKind.Failed);
         try
         {
-            res = await TermitusSupport.SendAsync(sub, message, port, CancellationToken.None);
+            res = await TermitusSupport.SendAsync(sub, message, port, CancellationToken.None, requestId);
         }
         catch (Exception ex)
         {
             Logging.SaveLog($"{_tag}: report send failed ({ex.GetType().Name})");
+        }
+        if (_loggingOut || !TermitusSupport.SameSubscription(sub, await CurrentSubAsync()))
+        {
+            OnUi(() => { ShowReport = false; ReportSending = false; });
+            return;
         }
         Logging.SaveLog($"{_tag}: report -> {res.Kind}");
 
         switch (res.Kind)
         {
             case TermitusSendKind.Ok:
+                _reportRequestIdentity.Clear();
                 TermitusReportDraft.Delete();
                 TermitusCrash.Delete();
                 OnUi(() => SetReportStage(ReportStage.Sent));

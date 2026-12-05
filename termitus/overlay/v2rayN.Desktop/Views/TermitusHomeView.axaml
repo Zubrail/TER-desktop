@@ -5,49 +5,15 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+    xmlns:views="clr-namespace:v2rayN.Desktop.Views"
     xmlns:svc="clr-namespace:ServiceLib.Services;assembly=ServiceLib"
     x:DataType="vms:TermitusHomeViewModel"
     mc:Ignorable="d">
 
     <UserControl.Styles>
-        <!-- Big round Connect button: amber when off, mint when connected -->
-        <Style Selector="Button.term-connect">
-            <Setter Property="Width" Value="216" />
-            <Setter Property="Height" Value="216" />
-            <Setter Property="CornerRadius" Value="108" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Cursor" Value="Hand" />
+        <Style Selector="Button">
+            <Setter Property="Theme" Value="{StaticResource TermStableButton}" />
         </Style>
-        <Style Selector="Button.term-connect.connected">
-            <Setter Property="Background" Value="Transparent" />
-        </Style>
-        <!-- 0.5: amber disc, mint disc fades in over it; the button itself is transparent -->
-        <Style Selector="Ellipse.term-disc-on">
-            <Setter Property="Opacity" Value="0" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="0:0:0.4" Easing="CubicEaseOut" />
-                </Transitions>
-            </Setter>
-        </Style>
-        <Style Selector="Ellipse.term-disc-on.connected">
-            <Setter Property="Opacity" Value="1" />
-        </Style>
-        <Style Selector="Button.term-connect">
-            <Setter Property="RenderTransform" Value="scale(1)" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut" />
-                </Transitions>
-            </Setter>
-        </Style>
-        <Style Selector="Button.term-connect:pressed">
-            <Setter Property="RenderTransform" Value="scale(0.96)" />
-        </Style>
-
         <!-- 0.5: soft Apple-like card: hairline + two-layer shadow -->
         <Style Selector="Border.term-card">
             <Setter Property="Background" Value="{DynamicResource TermSurface}" />
@@ -56,49 +22,8 @@
             <Setter Property="BorderThickness" Value="0.5" />
             <Setter Property="BoxShadow" Value="0 1 2 0 #12000000, 0 8 24 0 #0D000000" />
         </Style>
-        <!-- 0.5: glow under the connect button, amber when off, mint when on -->
-        <Style Selector="Border.term-glow">
-            <Setter Property="Width" Value="216" />
-            <Setter Property="Height" Value="216" />
-            <Setter Property="CornerRadius" Value="108" />
-            <Setter Property="BoxShadow" Value="0 16 44 0 #55FF7A45" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.35" />
-                </Transitions>
-            </Setter>
-        </Style>
-        <Style Selector="Border.term-glow.connected">
-            <Setter Property="BoxShadow" Value="0 16 52 0 #6610B981" />
-        </Style>
-        <Style Selector="Border.term-glow.busy">
-            <Setter Property="BoxShadow" Value="0 10 30 0 #33FF7A45" />
-        </Style>
-        <Style Selector="Path.term-ring">
-            <Setter Property="Width" Value="246" />
-            <Setter Property="Height" Value="246" />
-            <!-- 0.6.2: None, not Uniform: Uniform blew the quarter arc up to the whole
-                 246 box, so it spun as a huge arc across the screen (owner's screenshot). -->
-            <Setter Property="Stretch" Value="None" />
-            <Setter Property="StrokeThickness" Value="4" />
-            <Setter Property="StrokeLineCap" Value="Round" />
-            <Setter Property="Stroke" Value="{DynamicResource TermAccentBrush}" />
-            <Setter Property="Data" Value="M123 3 A120 120 0 0 1 243 123" />
-            <Setter Property="IsHitTestVisible" Value="False" />
-        </Style>
-        <Style Selector="Path.term-ring.spin">
-            <Style.Animations>
-                <Animation Duration="0:0:1.1" IterationCount="Infinite">
-                    <KeyFrame Cue="0%">
-                        <Setter Property="RotateTransform.Angle" Value="0" />
-                    </KeyFrame>
-                    <KeyFrame Cue="100%">
-                        <Setter Property="RotateTransform.Angle" Value="360" />
-                    </KeyFrame>
-                </Animation>
-            </Style.Animations>
-        </Style>
         <Style Selector="Button.term-chip-btn">
+            <Setter Property="Theme" Value="{StaticResource TermStableButton}" />
             <Setter Property="Padding" Value="14,8" />
             <Setter Property="CornerRadius" Value="16" />
             <Setter Property="Background" Value="{DynamicResource TermSurface}" />
@@ -106,6 +31,11 @@
             <Setter Property="BorderThickness" Value="0.5" />
             <Setter Property="Foreground" Value="{DynamicResource TermText}" />
             <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.future-option">
+            <Setter Property="MinHeight" Value="64" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="16,14" />
         </Style>
         <!-- 0.6: selected problem category / informational banner / check marks -->
         <Style Selector="Button.term-chip-btn.selected">
@@ -130,9 +60,6 @@
         </Style>
         <Style Selector="TextBlock.term-mark.fail">
             <Setter Property="Foreground" Value="{DynamicResource TermErr}" />
-        </Style>
-        <Style Selector="Button.term-chip-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource TermSurface2}" />
         </Style>
         <Style Selector="TextBlock.term-stat-value">
             <Setter Property="FontSize" Value="19" />
@@ -172,6 +99,7 @@
 
         <!-- Location picker rows -->
         <Style Selector="Button.term-row">
+            <Setter Property="Theme" Value="{StaticResource TermStableButton}" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="18,14" />
@@ -182,16 +110,9 @@
             <Setter Property="BorderThickness" Value="0.5" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style Selector="Button.term-row:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource TermSurface2}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TermLine}" />
-        </Style>
         <Style Selector="Button.term-row.selected">
             <Setter Property="BorderBrush" Value="{DynamicResource TermAccentBrush}" />
             <Setter Property="BorderThickness" Value="2" />
-        </Style>
-        <Style Selector="Button.term-row.selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="BorderBrush" Value="{DynamicResource TermAccentBrush}" />
         </Style>
         <Style Selector="Button.term-row.down">
             <Setter Property="Opacity" Value="0.55" />
@@ -200,6 +121,9 @@
             <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource TermText}" />
+        </Style>
+        <Style Selector="ScrollViewer#pageSettings TextBlock.term-row-title">
+            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style Selector="TextBlock.term-row-caption">
             <Setter Property="FontSize" Value="12.5" />
@@ -224,27 +148,32 @@
 
         <!-- Sidebar -->
         <Style Selector="Button.term-nav">
+            <Setter Property="Theme" Value="{StaticResource TermStableButton}" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
-            <Setter Property="Padding" Value="14,11" />
+            <Setter Property="Padding" Value="11,10" />
             <Setter Property="Margin" Value="0,0,0,4" />
-            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="CornerRadius" Value="10" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource TermText}" />
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Medium" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
-        <Style Selector="Button.term-nav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource TermSurface2}" />
-        </Style>
         <Style Selector="Button.term-nav.active /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource TermAccentBrush}" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TermNavActiveLine}" />
+            <Setter Property="Background" Value="{DynamicResource TermNavActiveBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource TermNavActiveInk}" />
+        </Style>
+        <!-- The navigation command briefly gates re-entry; avoid dimming the entire menu for that instant. -->
+        <Style Selector="Button.term-nav:disabled">
+            <Setter Property="Opacity" Value="1" />
         </Style>
         <Style Selector="Button.term-nav.active">
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TermNavActiveLine}" />
+            <Setter Property="Foreground" Value="{DynamicResource TermNavActiveInk}" />
         </Style>
         <Style Selector="Path.term-nav-icon">
             <Setter Property="Width" Value="18" />
@@ -303,7 +232,7 @@
         <Style Selector="Border.term-banner">
             <Setter Property="CornerRadius" Value="18" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="BorderBrush" Value="{DynamicResource TermWarn}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource TermBannerLine}" />
             <Setter Property="Background" Value="{DynamicResource TermSurface}" />
         </Style>
         <Style Selector="Border.term-banner.bad">
@@ -311,7 +240,7 @@
         </Style>
         <Style Selector="Button.term-primary">
             <Setter Property="Background" Value="{DynamicResource TermAccentBrush}" />
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource TermBrandInk}" />
             <Setter Property="CornerRadius" Value="20" />
             <Setter Property="Padding" Value="18,9" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -400,7 +329,7 @@
             <Setter Property="Foreground" Value="{DynamicResource TermText}" />
         </Style>
         <Style Selector="StackPanel.term-msg.mine SelectableTextBlock.term-bubble-text">
-            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Foreground" Value="{DynamicResource TermBrandInk}" />
         </Style>
         <Style Selector="TextBlock.term-msg-meta">
             <Setter Property="FontSize" Value="11" />
@@ -489,7 +418,7 @@
     </UserControl.Styles>
 
     <!-- TER simple UI: sidebar (Главная / Серверы / Настройки / Поддержка) + one page -->
-    <Grid Background="Transparent" ColumnDefinitions="248,*">
+    <Grid Background="Transparent" ColumnDefinitions="200,*">
 
         <!-- ===== Sidebar ===== -->
         <Border
@@ -498,13 +427,13 @@
             Background="{DynamicResource TermSidebar}"
             BorderBrush="{DynamicResource TermLine}"
             BorderThickness="0,0,0.5,0">
-            <DockPanel Margin="16,20,16,16">
+            <DockPanel Margin="12,18,12,12">
                 <!-- Brand: the real TER icon + name -->
-                <StackPanel Margin="6,6,0,28" DockPanel.Dock="Top" Orientation="Horizontal" Spacing="12">
-                    <Image Width="40" Height="40" Source="avares://v2rayN/Assets/ter-logo.png" />
+                <StackPanel Margin="4,4,0,24" DockPanel.Dock="Top" Orientation="Horizontal" Spacing="9">
+                    <Image Width="34" Height="34" Source="avares://v2rayN/Assets/ter-logo.png" />
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TermText}" Text="TER" />
-                        <TextBlock FontSize="10" FontWeight="SemiBold" LetterSpacing="1.2" Foreground="{DynamicResource TermMuted}" Text="{Binding Loc.PrivateNetwork}" />
+                        <TextBlock FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TermText}" Text="TER" />
+                        <TextBlock FontSize="8" FontWeight="Medium" LetterSpacing="0.7" Foreground="{DynamicResource TermMuted}" Text="{Binding Loc.PrivateNetwork}" />
                     </StackPanel>
                 </StackPanel>
 
@@ -517,22 +446,22 @@
                     Padding="12,10"
                     Command="{Binding AccountCmd}"
                     ToolTip.Tip="{Binding Loc.TipSubChip}">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Grid ColumnDefinitions="34,*" ColumnSpacing="12">
                         <Border Width="34" Height="34" Background="{DynamicResource TermAccentBrush}" CornerRadius="17">
-                            <Path Width="14" Height="14" Data="M8 8 A4 4 0 1 0 8 0 A4 4 0 1 0 8 8 M1 16 C2 11 14 11 15 16" Stretch="Uniform" Stroke="White" StrokeThickness="1.6" />
+                            <Path Width="14" Height="14" Data="M8 8 A4 4 0 1 0 8 0 A4 4 0 1 0 8 8 M1 16 C2 11 14 11 15 16" Stretch="Uniform" Stroke="{DynamicResource TermBrandInk}" StrokeThickness="1.6" />
                         </Border>
-                        <StackPanel VerticalAlignment="Center">
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TermText}" Text="{Binding Loc.Account}" />
-                            <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Grid ColumnDefinitions="7,*" ColumnSpacing="6">
                                 <Panel VerticalAlignment="Center">
                                     <Ellipse Width="7" Height="7" Fill="{DynamicResource TermPingGood}" IsVisible="{Binding AccountOk}" />
                                     <Ellipse Width="7" Height="7" Fill="{DynamicResource TermWarn}" IsVisible="{Binding SubChipWarn}" />
                                     <Ellipse Width="7" Height="7" Fill="{DynamicResource TermErr}" IsVisible="{Binding SubChipExpired}" />
                                 </Panel>
-                                <TextBlock FontSize="12" Classes.warn="{Binding SubChipWarn}" Classes.bad="{Binding SubChipExpired}" Classes="term-chip" Text="{Binding SubChipText}" />
-                            </StackPanel>
+                                <TextBlock Grid.Column="1" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SubChipText}" FontSize="12" Classes.warn="{Binding SubChipWarn}" Classes.bad="{Binding SubChipExpired}" Classes="term-chip" Text="{Binding SubChipText}" />
+                            </Grid>
                         </StackPanel>
-                    </StackPanel>
+                    </Grid>
                 </Button>
 
                 <!-- Advanced (full upstream UI) -->
@@ -570,6 +499,18 @@
                             <TextBlock VerticalAlignment="Center" Text="{Binding Loc.NavServers}" />
                         </StackPanel>
                     </Button>
+                    <Button Classes="term-nav" Classes.active="{Binding ShowStats}" Command="{Binding NavCmd}" CommandParameter="stats">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Path Classes="term-nav-icon" Data="M2 2 L2 18 L18 18 M6 14 L6 9 M11 14 L11 4 M16 14 L16 7" />
+                            <TextBlock VerticalAlignment="Center" Text="{Binding Loc.NavStats}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="term-nav" Classes.active="{Binding ShowRouting}" Command="{Binding NavCmd}" CommandParameter="routing">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Path Classes="term-nav-icon" Data="M3 3 L8 3 L8 8 L3 8 Z M12 12 L17 12 L17 17 L12 17 Z M8 5 L15 5 L15 12 M5 8 L5 15 L12 15" />
+                            <TextBlock VerticalAlignment="Center" Text="{Binding Loc.NavRouting}" />
+                        </StackPanel>
+                    </Button>
                     <Button
                         Classes="term-nav"
                         Classes.active="{Binding ShowSettings}"
@@ -605,7 +546,13 @@
         <Grid Grid.Column="1" Background="{DynamicResource TermBg}">
 
             <!-- Connect screen + first run (one page container, animated in by the code-behind) -->
-            <Panel x:Name="pageHome" IsVisible="{Binding ShowHome}">
+            <Panel x:Name="pageHome" ClipToBounds="True" IsVisible="{Binding ShowHome}">
+            <!-- Static theme-aware colour field: no texture, blur, network or extra timer. -->
+            <Border Background="{DynamicResource TermHomeBackdrop}" IsHitTestVisible="False" />
+            <Border Background="{DynamicResource TermHomeGlow}" IsHitTestVisible="False" />
+            <!-- One shared hero backdrop; content remains a separate accessible, scrollable layer. -->
+            <views:TermitusFutureGlobe Height="460" HorizontalAlignment="Stretch"
+                                       VerticalAlignment="Top" IsVisible="{Binding !ShowFirstRun}" />
             <!-- Subscription ends in <= 3 days / has ended -->
             <!-- 0.6.5: banners and the connect screen share ONE vertical flow (banner first, then the screen, which scrolls when the
                  window is low), so the expiry banner can never be drawn on top of the power button. -->
@@ -633,141 +580,69 @@
                         ToolTip.Tip="{Binding Loc.TipRenew}" />
                 </Grid>
             </Border>
-            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" IsVisible="{Binding !ShowFirstRun}">
-            <StackPanel
-                Margin="0,8"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center"
+            <ScrollViewer Grid.Row="1" VerticalContentAlignment="Bottom" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" IsVisible="{Binding !ShowFirstRun}">
+            <StackPanel x:Name="homeDashboard"
+                Margin="24,24,24,24"
+                MaxWidth="560"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Bottom"
                 IsVisible="{Binding !ShowFirstRun}"
                 Spacing="14">
-                <Panel Width="250" Height="250" HorizontalAlignment="Center">
-                    <Border
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Classes="term-glow"
-                        Classes.connected="{Binding IsConnected}"
-                        Classes.busy="{Binding IsConnecting}">
-                        <Panel>
-                        <Ellipse Fill="{DynamicResource TermAccentBrush}" />
-                        <Ellipse Classes="term-disc-on" Classes.connected="{Binding IsConnected}" Fill="{DynamicResource TermConnectedBrush}" />
-                        <Button
-                            Classes="term-connect"
-                            Classes.connected="{Binding IsConnected}"
-                            Command="{Binding ConnectToggleCmd}"
-                            IsEnabled="{Binding !IsBusy}"
-                            ToolTip.Tip="{Binding Loc.TipConnect}">
-                            <Path
-                                Width="60"
-                                Height="60"
-                                Data="M12 3 L12 12 M6.5 6.5 A8 8 0 1 0 17.5 6.5"
-                                Stretch="Uniform"
-                                Stroke="White"
-                                StrokeLineCap="Round"
-                                StrokeThickness="2" />
-                        </Button>
-                        </Panel>
-                    </Border>
-                    <Path x:Name="connectRing" Classes="term-ring" Classes.spin="{Binding IsConnecting}" IsVisible="{Binding IsConnecting}" />
-                </Panel>
-
-                <TextBlock
-                    Classes="term-status"
-                    Classes.warn="{Binding StatusWarn}"
-                    Text="{Binding StatusText}" />
-                <TextBlock Classes="term-sub" Text="{Binding ConnectCaption}" />
+                <views:TermitusFutureConnection MaxWidth="560" Margin="0,24,0,-24" HorizontalAlignment="Stretch" />
                 <TextBlock
                     x:Name="txtSubStatus"
-                    MaxWidth="420"
+                    IsVisible="{Binding SubStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                    MaxWidth="560"
                     Classes="term-sub"
                     Text="{Binding SubStatusText}"
                     TextAlignment="Center"
                     TextWrapping="Wrap" />
 
-                <!-- Single location row: opens the picker -->
-                <Button
-                    Width="420"
-                    Margin="0,8,0,0"
-                    Classes="term-row"
-                    Command="{Binding OpenPickerCmd}"
-                    IsEnabled="{Binding !IsBusy}"
-                    ToolTip.Tip="{Binding Loc.TipLocation}">
-                    <Grid ColumnDefinitions="Auto,*,Auto">
-                        <!-- Country badge ("NL") instead of the flag emoji: see TermitusLocations.DisplayParts -->
-                        <Panel Grid.Column="0" Width="30" Height="30" VerticalAlignment="Center">
-                            <Ellipse Fill="{DynamicResource TermSurface2}" IsVisible="{Binding HasLocationBadge}" />
-                            <TextBlock Classes="term-badge" IsVisible="{Binding HasLocationBadge}" Text="{Binding LocationBadge}" />
-                            <Border Background="{DynamicResource TermAccentBrush}" CornerRadius="15" IsVisible="{Binding !HasLocationBadge}">
-                                <Path Width="12" Height="16" Data="M7 0 L0 9 L5 9 L4 16 L11 7 L6 7 Z" Fill="White" Stretch="Uniform" />
-                            </Border>
-                        </Panel>
-                        <StackPanel
-                            Grid.Column="1"
-                            Margin="12,0"
-                            VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
-                                FontWeight="Bold"
-                                Foreground="{DynamicResource TermText}"
-                                Text="{Binding LocationName}" />
-                            <TextBlock
-                                FontSize="12.5"
-                                Foreground="{DynamicResource TermMuted}"
-                                Text="{Binding LocationDetail}" />
+                <!-- Compact metrics; engine values only, offline placeholders retain the same layout. -->
+                <Border Classes="term-card" Background="{DynamicResource TermHeroPanel}" CornerRadius="10" BoxShadow="0 0 0 0 #00000000" Padding="14,12">
+                    <Grid ColumnDefinitions="*,1,*,1,*">
+                        <StackPanel Grid.Column="0" Spacing="4" ToolTip.Tip="{Binding Loc.TipStatDown}">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="7">
+                                <Path Width="14" Height="14" Data="M3 10 L8 15 L13 10 M8 2 L8 15" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center" />
+                                <TextBlock Classes="term-stat-value" Text="{Binding LiveDownText}" IsVisible="{Binding IsConnected}" />
+                                <TextBlock Classes="term-stat-value" Text="—" IsVisible="{Binding !IsConnected}" />
+                            </StackPanel>
+                            <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatDown}" />
                         </StackPanel>
-                        <Path
-                            Grid.Column="2"
-                            Width="9"
-                            Height="16"
-                            VerticalAlignment="Center"
-                            Data="M1 1 L8 8 L1 15"
-                            Stretch="Uniform"
-                            Stroke="{DynamicResource TermMuted}"
-                            StrokeLineCap="Round"
-                            StrokeThickness="2" />
+                        <Border Grid.Column="1" Background="{DynamicResource TermMuted}" Opacity="0.16" Margin="0,3" />
+                        <StackPanel Grid.Column="2" Spacing="4" ToolTip.Tip="{Binding Loc.TipStatUp}">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="7">
+                                <Path Width="14" Height="14" Data="M3 7 L8 2 L13 7 M8 2 L8 15" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center" />
+                                <TextBlock Classes="term-stat-value" Text="{Binding LiveUpText}" IsVisible="{Binding IsConnected}" />
+                                <TextBlock Classes="term-stat-value" Text="—" IsVisible="{Binding !IsConnected}" />
+                            </StackPanel>
+                            <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatUp}" />
+                        </StackPanel>
+                        <Border Grid.Column="3" Background="{DynamicResource TermMuted}" Opacity="0.16" Margin="0,3" />
+                        <StackPanel Grid.Column="4" Spacing="4" ToolTip.Tip="{Binding Loc.TipStatPing}">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="7">
+                                <Path Width="14" Height="14" Data="M1 9 L4 9 L6 3 L10 14 L12 8 L15 8" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center" />
+                                <TextBlock Classes="term-stat-value" Classes.bad="{Binding LivePingBad}" Classes.good="{Binding LivePingGood}" Classes.mid="{Binding LivePingMid}" Text="{Binding LivePingText}" IsVisible="{Binding IsConnected}" />
+                                <TextBlock Classes="term-stat-value" Text="—" IsVisible="{Binding !IsConnected}" />
+                            </StackPanel>
+                            <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatPing}" />
+                        </StackPanel>
                     </Grid>
-                </Button>
-
-                <!-- 0.5: live numbers (only while connected) -->
-                <Border
-                    Width="420"
-                    Padding="18,14,18,10"
-                    Classes="term-card"
-                    IsVisible="{Binding IsConnected}">
-                    <StackPanel Spacing="8">
-                        <Grid ColumnDefinitions="*,*,*">
-                            <StackPanel Grid.Column="0" ToolTip.Tip="{Binding Loc.TipStatPing}">
-                                <TextBlock
-                                    Classes="term-stat-value"
-                                    Classes.bad="{Binding LivePingBad}"
-                                    Classes.good="{Binding LivePingGood}"
-                                    Classes.mid="{Binding LivePingMid}"
-                                    Text="{Binding LivePingText}" />
-                                <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatPing}" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" ToolTip.Tip="{Binding Loc.TipStatDown}">
-                                <TextBlock Classes="term-stat-value" Text="{Binding LiveDownText}" />
-                                <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatDown}" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" ToolTip.Tip="{Binding Loc.TipStatUp}">
-                                <TextBlock Classes="term-stat-value" Text="{Binding LiveUpText}" />
-                                <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatUp}" />
-                            </StackPanel>
-                        </Grid>
-                        <Panel Height="44" ToolTip.Tip="{Binding Loc.TipGraph}">
-                            <Path Data="{Binding GraphDownPath}" Fill="#33FF7A45" Stroke="{DynamicResource TermAccentBrush}" StrokeThickness="1.5" StrokeJoin="Round" Stretch="Fill" />
-                            <Path Data="{Binding GraphUpPath}" Stroke="{DynamicResource TermMuted}" StrokeThickness="1.2" StrokeJoin="Round" Stretch="Fill" Opacity="0.8" />
-                        </Panel>
-                    </StackPanel>
                 </Border>
 
                 <!-- 0.5: route and protocol, one tap away -->
-                <StackPanel HorizontalAlignment="Center" IsVisible="{Binding HasSubscription}" Orientation="Horizontal" Spacing="10">
-                    <Button Classes="term-chip-btn" ToolTip.Tip="{Binding Loc.TipRouteChip}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock FontSize="13" Foreground="{DynamicResource TermMuted}" Text="{Binding Loc.RouteChipLabel}" />
-                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding RouteChipText}" />
-                            <Path Width="8" Height="5" VerticalAlignment="Center" Data="M1 1 L5 4.5 L9 1" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeLineCap="Round" StrokeThickness="1.5" />
-                        </StackPanel>
+                <Grid ColumnDefinitions="*,12,*" HorizontalAlignment="Stretch" IsVisible="{Binding HasSubscription}">
+                    <Button Grid.Column="0" Classes="term-chip-btn future-option" Background="{DynamicResource TermHeroPanel}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ToolTip.Tip="{Binding Loc.TipRouteChip}">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="5" Margin="0,0,10,0">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Path Width="13" Height="13" VerticalAlignment="Center" Data="M2 3 L6 3 L6 7 L2 7 Z M10 10 L14 10 L14 14 L10 14 Z M6 5 L12 5 L12 10" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeThickness="1.2" StrokeJoin="Round" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TermMuted}" Text="{Binding Loc.RouteChipLabel}" />
+                                </StackPanel>
+                                <TextBlock FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding RouteChipText}" />
+                            </StackPanel>
+                            <Path Grid.Column="1" Width="6" Height="10" VerticalAlignment="Center" Data="M1 1 L5 5 L1 9" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeLineCap="Round" StrokeThickness="1.5" />
+                        </Grid>
                         <Button.Flyout>
                             <MenuFlyout Placement="TopEdgeAlignedLeft">
                                 <MenuItem Command="{Binding SetRoutingCmd}" CommandParameter="except_ru" IsChecked="{Binding RouteExceptRu}" ToggleType="Radio">
@@ -797,12 +672,17 @@
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
-                    <Button Classes="term-chip-btn" ToolTip.Tip="{Binding Loc.TipProtocolChip}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock FontSize="13" Foreground="{DynamicResource TermMuted}" Text="{Binding Loc.ProtocolChipLabel}" />
-                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding ProtocolChipText}" />
-                            <Path Width="8" Height="5" VerticalAlignment="Center" Data="M1 1 L5 4.5 L9 1" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeLineCap="Round" StrokeThickness="1.5" />
-                        </StackPanel>
+                    <Button Grid.Column="2" Classes="term-chip-btn future-option" Background="{DynamicResource TermHeroPanel}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ToolTip.Tip="{Binding Loc.TipProtocolChip}">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Spacing="5" Margin="0,0,10,0">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Path Width="13" Height="13" VerticalAlignment="Center" Data="M8 1 L14 4 L14 8 C14 12 11 14 8 16 C5 14 2 12 2 8 L2 4 Z" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeThickness="1.2" StrokeJoin="Round" />
+                                    <TextBlock FontSize="11" Foreground="{DynamicResource TermMuted}" Text="{Binding Loc.ProtocolChipLabel}" />
+                                </StackPanel>
+                                <TextBlock FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding ProtocolChipText}" />
+                            </StackPanel>
+                            <Path Grid.Column="1" Width="6" Height="10" VerticalAlignment="Center" Data="M1 1 L5 5 L1 9" Stretch="Uniform" Stroke="{DynamicResource TermMuted}" StrokeLineCap="Round" StrokeThickness="1.5" />
+                        </Grid>
                         <Button.Flyout>
                             <MenuFlyout Placement="TopEdgeAlignedRight">
                                 <MenuItem Command="{Binding SetProtocolCmd}" CommandParameter="auto" IsChecked="{Binding ProtocolAuto}" ToggleType="Radio">
@@ -838,30 +718,30 @@
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
-                </StackPanel>
+                </Grid>
 
                 <!-- 0.6.5: trial access: what it is + the way to make it a real account -->
-                <Border Width="420" Padding="18,14" Classes="term-banner info" IsVisible="{Binding HasTrial}">
+                <Border MaxWidth="420" Padding="18,14" Classes="term-banner info" IsVisible="{Binding HasTrial}">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center" Classes="term-row-title" Text="{Binding TrialLineText}" TextWrapping="Wrap" />
                         <Button Grid.Column="1" VerticalAlignment="Center" Classes="term-primary" Command="{Binding TrialBindCmd}" Content="{Binding Loc.TrialBind}" IsEnabled="{Binding !TrialBindBusy}" ToolTip.Tip="{Binding Loc.TipTrialBind}" />
                     </Grid>
                 </Border>
-                <StackPanel Width="420" IsVisible="{Binding TrialBindStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Spacing="2">
+                <StackPanel MaxWidth="420" IsVisible="{Binding TrialBindStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Spacing="2">
                     <TextBlock Classes="term-hint" HorizontalAlignment="Center" Text="{Binding TrialBindStatus}" TextAlignment="Center" TextWrapping="Wrap" />
                     <Button HorizontalAlignment="Center" Classes="term-text" Command="{Binding TrialBindCancelCmd}" Content="{Binding Loc.TrialBindCancel}" IsVisible="{Binding TrialBindBusy}" />
                 </StackPanel>
 
                 <!-- 0.6.5: «Пригласить друга» -->
                 <Button
-                    Width="420"
+                    MaxWidth="420"
                     Classes="term-row"
                     Command="{Binding InviteOpenCmd}"
                     IsVisible="{Binding ShowInviteRow}"
                     ToolTip.Tip="{Binding Loc.TipInviteRow}">
                     <Grid ColumnDefinitions="Auto,*,Auto">
                         <Border Grid.Column="0" Width="30" Height="30" VerticalAlignment="Center" Background="{DynamicResource TermAccentBrush}" CornerRadius="15">
-                            <Path Width="14" Height="14" Data="M7 1 L7 13 M1 7 L13 7" Stretch="Uniform" Stroke="White" StrokeLineCap="Round" StrokeThickness="2.4" />
+                            <Path Width="14" Height="14" Data="M7 1 L7 13 M1 7 L13 7" Stretch="Uniform" Stroke="{DynamicResource TermBrandInk}" StrokeLineCap="Round" StrokeThickness="2.4" />
                         </Border>
                         <StackPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
                             <TextBlock FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TermText}" Text="{Binding Loc.InviteRowTitle}" />
@@ -873,7 +753,7 @@
 
                 <!-- 0.5: another VPN owns the default route -->
                 <Border
-                    Width="420"
+                    MaxWidth="420"
                     Padding="18,14"
                     Classes="term-banner"
                     IsVisible="{Binding ShowOtherVpn}">
@@ -890,7 +770,7 @@
 
                 <!-- 0.6: friendly connection-error card: what failed, what still works, what to do -->
                 <Border
-                    Width="440"
+                    MaxWidth="420"
                     Padding="18,14"
                     Classes="term-banner bad"
                     IsVisible="{Binding ShowConnError}">
@@ -912,7 +792,7 @@
                     </StackPanel>
                 </Border>
 
-                <TextBlock Classes="term-sub" Text="{Binding Loc.RuDirectHint}" />
+                <TextBlock Classes="term-sub" Text="{Binding Loc.RuDirectHint}" TextWrapping="Wrap" TextAlignment="Center" />
 
             </StackPanel>
             </ScrollViewer>
@@ -947,8 +827,8 @@
 
                 <!-- Choice -->
                 <StackPanel x:Name="frChoice" IsVisible="{Binding ShowLoginChoice}" Spacing="0">
-                    <Border Width="64" Height="64" HorizontalAlignment="Center" Background="{DynamicResource TermAccentBrush}" CornerRadius="18" BoxShadow="0 6 18 0 #33FF7A45">
-                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="32" FontWeight="Black" Foreground="White" Text="T" />
+                    <Border Width="64" Height="64" HorizontalAlignment="Center" Background="{DynamicResource TermAccentBrush}" CornerRadius="18" BoxShadow="0 6 18 0 #33FFD21A">
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="32" FontWeight="Black" Foreground="{DynamicResource TermBrandInk}" Text="T" />
                     </Border>
                     <TextBlock Margin="0,22,0,0" HorizontalAlignment="Center" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TermText}" Text="{Binding Loc.Hello}" />
                     <TextBlock Margin="0,6,0,0" HorizontalAlignment="Center" FontSize="15" Foreground="{DynamicResource TermMuted}" Text="{Binding Loc.FirstRunLoginTitle}" TextAlignment="Center" TextWrapping="Wrap" />
@@ -958,10 +838,10 @@
                         Command="{Binding LoginTelegramCmd}"
                         IsEnabled="{Binding !IsLoginStarting}">
                         <StackPanel Orientation="Horizontal" Spacing="10">
-                            <Path Width="18" Height="16" VerticalAlignment="Center" Data="M1 7.5 L19 1 L15.5 18 L10 13 L7 16.5 L7 11.5 L15 4 L5.5 10.5 Z" Fill="White" Stretch="Uniform" />
+                            <Path Width="18" Height="16" VerticalAlignment="Center" Data="M1 7.5 L19 1 L15.5 18 L10 13 L7 16.5 L7 11.5 L15 4 L5.5 10.5 Z" Fill="{DynamicResource TermBrandInk}" Stretch="Uniform" />
                             <Panel VerticalAlignment="Center">
-                                <TextBlock Foreground="White" IsVisible="{Binding !IsLoginStarting}" Text="{Binding Loc.LoginTelegram}" />
-                                <TextBlock Foreground="White" IsVisible="{Binding IsLoginStarting}" Text="{Binding Loc.LoginStarting}" />
+                                <TextBlock Foreground="{DynamicResource TermBrandInk}" IsVisible="{Binding !IsLoginStarting}" Text="{Binding Loc.LoginTelegram}" />
+                                <TextBlock Foreground="{DynamicResource TermBrandInk}" IsVisible="{Binding IsLoginStarting}" Text="{Binding Loc.LoginStarting}" />
                             </Panel>
                         </StackPanel>
                     </Button>
@@ -1157,6 +1037,12 @@
                     </Button>
                     </WrapPanel>
                     <TextBlock Text="{Binding ServerRefreshStatus}" Foreground="{DynamicResource TermMuted}" FontSize="12" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding ServerSearch, Mode=TwoWay}" PlaceholderText="{Binding Loc.SearchServers}"
+                             AutomationProperties.Name="{Binding Loc.SearchServers}" MaxLength="80"
+                             Background="{DynamicResource TermSurface}" Foreground="{DynamicResource TermText}"
+                             BorderBrush="{DynamicResource TermLine}" BorderThickness="1" CornerRadius="12" Padding="14,10" />
+                    <TextBlock IsVisible="{Binding NoServerMatches}" Text="{Binding Loc.NoServersFound}"
+                               Foreground="{DynamicResource TermMuted}" TextWrapping="Wrap" FontSize="13" />
                 </StackPanel>
 
                 <ScrollViewer Grid.Row="2" Padding="0,2,14,2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -1200,7 +1086,7 @@
                             </Grid>
                         </Button>
 
-                        <ItemsControl ItemsSource="{Binding Locations}">
+                        <ItemsControl ItemsSource="{Binding FilteredLocations}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vms:TermitusLocationRow">
                                     <Button
@@ -1258,8 +1144,8 @@
                     <StackPanel Margin="0,0,0,14" Orientation="Horizontal" Spacing="12">
                         <Button Classes="term-primary" Command="{Binding CheckRunCmd}" IsEnabled="{Binding !CheckRunning}">
                             <Panel>
-                                <TextBlock Foreground="White" IsVisible="{Binding !CheckRunning}" Text="{Binding Loc.CheckRun}" />
-                                <TextBlock Foreground="White" IsVisible="{Binding CheckRunning}" Text="{Binding Loc.CheckRunningText}" />
+                                <TextBlock Foreground="{DynamicResource TermBrandInk}" IsVisible="{Binding !CheckRunning}" Text="{Binding Loc.CheckRun}" />
+                                <TextBlock Foreground="{DynamicResource TermBrandInk}" IsVisible="{Binding CheckRunning}" Text="{Binding Loc.CheckRunningText}" />
                             </Panel>
                         </Button>
                         <TextBlock VerticalAlignment="Center" Classes="term-hint" IsVisible="{Binding CheckHasResults}" Text="{Binding CheckStamp}" />
@@ -1311,6 +1197,61 @@
             </ScrollViewer>
 
             <!-- Settings -->
+            <ScrollViewer x:Name="pageStats" IsVisible="{Binding ShowStats}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="560" Margin="24,24" Spacing="14">
+                    <TextBlock Classes="term-section" Text="{Binding Loc.NavStats}" />
+                    <TextBlock Classes="term-hint" Text="{Binding Loc.StatsOffline}" IsVisible="{Binding !IsConnected}" TextWrapping="Wrap" />
+                <!-- 0.5: live numbers (only while connected) -->
+                <Border
+                    MaxWidth="560"
+                    Padding="18,14,18,10"
+                    Classes="term-card" Background="{DynamicResource TermHeroPanel}" CornerRadius="10" BoxShadow="0 0 0 0 #00000000"
+                    IsVisible="{Binding IsConnected}">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,*,*">
+                            <StackPanel Grid.Column="0" ToolTip.Tip="{Binding Loc.TipStatPing}">
+                                <TextBlock
+                                    Classes="term-stat-value"
+                                    Classes.bad="{Binding LivePingBad}"
+                                    Classes.good="{Binding LivePingGood}"
+                                    Classes.mid="{Binding LivePingMid}"
+                                    Text="{Binding LivePingText}" />
+                                <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatPing}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" ToolTip.Tip="{Binding Loc.TipStatDown}">
+                                <TextBlock Classes="term-stat-value" Text="{Binding LiveDownText}" />
+                                <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatDown}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" ToolTip.Tip="{Binding Loc.TipStatUp}">
+                                <TextBlock Classes="term-stat-value" Text="{Binding LiveUpText}" />
+                                <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatUp}" />
+                            </StackPanel>
+                        </Grid>
+                        <Panel Height="44" ToolTip.Tip="{Binding Loc.TipGraph}">
+                            <Path Data="{Binding GraphDownPath}" Fill="{DynamicResource TermGraphFill}" Stroke="{DynamicResource TermAccentBrush}" StrokeThickness="1.5" StrokeJoin="Round" Stretch="Fill" />
+                            <Path Data="{Binding GraphUpPath}" Stroke="{DynamicResource TermMuted}" StrokeThickness="1.2" StrokeJoin="Round" Stretch="Fill" Opacity="0.8" />
+                        </Panel>
+                    </StackPanel>
+                </Border>
+
+                    <TextBlock Classes="term-sub" Text="{Binding SubStatusText}" IsVisible="{Binding IsConnected}" TextWrapping="Wrap" />
+                    <TextBlock Classes="term-hint" Text="{Binding Loc.StatsLiveHint}" TextWrapping="Wrap" />
+                </StackPanel>
+            </ScrollViewer>
+            <ScrollViewer x:Name="pageRouting" IsVisible="{Binding ShowRouting}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="560" Margin="24,24" Spacing="14">
+                <TextBlock Classes="term-section" Text="{Binding Loc.NavRouting}" />
+                <Button Classes="term-row" Classes.selected="{Binding RouteExceptRu}" Command="{Binding SetRoutingCmd}" CommandParameter="except_ru" HorizontalContentAlignment="Stretch">
+                    <StackPanel><TextBlock Classes="term-row-title" Text="{Binding Loc.RouteExceptRuTitle}" TextWrapping="Wrap" /><TextBlock Classes="term-hint" Text="{Binding Loc.RouteExceptRuHint}" TextWrapping="Wrap" /></StackPanel>
+                </Button>
+                <Button Classes="term-row" Classes.selected="{Binding RouteBlockedOnly}" Command="{Binding SetRoutingCmd}" CommandParameter="blocked" HorizontalContentAlignment="Stretch">
+                    <StackPanel><TextBlock Classes="term-row-title" Text="{Binding Loc.RouteBlockedTitle}" TextWrapping="Wrap" /><TextBlock Classes="term-hint" Text="{Binding Loc.RouteBlockedHint}" TextWrapping="Wrap" /></StackPanel>
+                </Button>
+                <Button Classes="term-row" Classes.selected="{Binding RouteAll}" Command="{Binding SetRoutingCmd}" CommandParameter="all" HorizontalContentAlignment="Stretch">
+                    <StackPanel><TextBlock Classes="term-row-title" Text="{Binding Loc.RouteAllTitle}" TextWrapping="Wrap" /><TextBlock Classes="term-hint" Text="{Binding Loc.RouteAllHint}" TextWrapping="Wrap" /></StackPanel>
+                </Button>
+                </StackPanel>
+            </ScrollViewer>
             <ScrollViewer x:Name="pageSettings" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding ShowSettings}" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="560" Margin="16,28,16,24" HorizontalAlignment="Stretch">
                     <TextBlock Classes="term-h1" Text="{Binding Loc.SettingsTitle}" />
@@ -1396,12 +1337,12 @@
                             ToolTip.Tip="{Binding Loc.RouteExceptRuHint}">
                             <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                                    <StackPanel Orientation="Horizontal">
+                                    <WrapPanel>
                                         <TextBlock Classes="term-row-title" Text="{Binding Loc.RouteExceptRuTitle}" />
                                     <Border Margin="8,0,0,0" Padding="8,2" CornerRadius="8" Background="{DynamicResource TermSurface2}" VerticalAlignment="Center">
                                         <TextBlock FontSize="11" Foreground="{DynamicResource TermPingGood}" Text="{Binding Loc.Recommended}" />
                                     </Border>
-                                    </StackPanel>
+                                    </WrapPanel>
                                     <TextBlock Classes="term-hint" Text="{Binding Loc.RouteExceptRuHint}" />
                                 </StackPanel>
                                 <Path
@@ -1611,7 +1552,7 @@
                         <Border Padding="18,16" Classes="term-card">
                             <Grid ColumnDefinitions="Auto,*">
                                 <Border Grid.Column="0" Width="34" Height="34" Margin="0,0,12,0" VerticalAlignment="Center" Background="#2AABEE" CornerRadius="17">
-                                    <Path Width="15" Height="13" Data="M1 7.5 L19 1 L15.5 18 L10 13 L7 16.5 L7 11.5 L15 4 L5.5 10.5 Z" Fill="White" Stretch="Uniform" />
+                                    <Path Width="15" Height="13" Data="M1 7.5 L19 1 L15.5 18 L10 13 L7 16.5 L7 11.5 L15 4 L5.5 10.5 Z" Fill="{DynamicResource TermBrandInk}" Stretch="Uniform" />
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock Classes="term-row-title" Text="{Binding AccountTelegram}" TextTrimming="CharacterEllipsis" />
@@ -2333,7 +2274,7 @@
                     <StackPanel Margin="0,22,0,0" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="10">
                         <Button Classes="term-secondary" Command="{Binding TunAskSkipCmd}" Content="{Binding Loc.TunAskBrowsers}" />
                         <Button Classes="term-primary" Command="{Binding TunAskOkCmd}" IsDefault="True">
-                            <TextBlock Foreground="White" Text="{Binding Loc.TunAskContinue}" />
+                            <TextBlock Foreground="{DynamicResource TermBrandInk}" Text="{Binding Loc.TunAskContinue}" />
                         </Button>
                     </StackPanel>
                 </StackPanel>
@@ -2422,8 +2363,8 @@
                             </Button>
                             <Button Classes="term-primary" Command="{Binding AcctSheetOkCmd}" IsEnabled="{Binding !AcctSheetBusy}" IsVisible="{Binding AcctSheetInvitePay}">
                                 <Panel>
-                                    <TextBlock Foreground="White" IsVisible="{Binding !AcctSheetBusy}" Text="{Binding Loc.AcctInviteConfirm}" />
-                                    <TextBlock Foreground="White" IsVisible="{Binding AcctSheetBusy}" Text="{Binding Loc.AcctBusy}" />
+                                    <TextBlock Foreground="{DynamicResource TermBrandInk}" IsVisible="{Binding !AcctSheetBusy}" Text="{Binding Loc.AcctInviteConfirm}" />
+                                    <TextBlock Foreground="{DynamicResource TermBrandInk}" IsVisible="{Binding AcctSheetBusy}" Text="{Binding Loc.AcctBusy}" />
                                 </Panel>
                             </Button>
                             <Button Classes="term-primary" Command="{Binding AcctTopupCmd}" Content="{Binding Loc.AcctTopUp}">

@@ -1,0 +1,85 @@
+<UserControl
+    x:Class="v2rayN.Desktop.Views.TermitusFutureGlobe"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+    x:DataType="vms:TermitusHomeViewModel"
+    IsHitTestVisible="False" Focusable="False" ClipToBounds="True">
+    <!-- Fade in viewport coordinates too: UniformToFill can crop the source fade on wide windows. -->
+
+    <UserControl.Styles>
+        <Style Selector="Image.earth"><Setter Property="Opacity" Value="0.6" /></Style>
+        <Style Selector="Image.earth.connected"><Setter Property="Opacity" Value="1" /></Style>
+        <Style Selector="Image.earth.busy"><Setter Property="Opacity" Value="0.85" /></Style>
+        <Style Selector="Image.earth.warn"><Setter Property="Opacity" Value="0.45" /></Style>
+    </UserControl.Styles>
+    <!-- Decorative motion, never a measurement of live VPN availability. -->
+    <Grid>
+        <Viewbox Stretch="UniformToFill" HorizontalAlignment="Stretch" VerticalAlignment="Top">
+            <!-- Static fade/image cached after scaling, independent of moving dots. -->
+            <Viewbox.CacheMode><BitmapCache /></Viewbox.CacheMode>
+    <Viewbox.OpacityMask>
+        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+            <GradientStop Color="#FFFFFFFF" Offset="0" />
+            <GradientStop Color="#FFFFFFFF" Offset="0.65" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
+        </LinearGradientBrush>
+    </Viewbox.OpacityMask>
+            <Grid Width="800" Height="460" ClipToBounds="True">
+            <Ellipse Width="760" Height="420" Opacity="0.10">
+                <Ellipse.Fill>
+                    <RadialGradientBrush>
+                        <GradientStop Color="#3A8BBE" Offset="0" />
+                        <GradientStop Color="#003A8BBE" Offset="1" />
+                    </RadialGradientBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+            <Canvas ClipToBounds="True" OpacityMask="{DynamicResource TermGlobeInnerFade}">
+
+                <Image Classes="earth" Classes.connected="{Binding FutureOn}" Classes.busy="{Binding FutureBusy}" Classes.warn="{Binding FutureWarn}" Source="/Assets/ter-globe-night.png" Width="800" Height="800"
+                       Canvas.Left="-65" Canvas.Top="-80" Stretch="Uniform" />
+            </Canvas>
+            </Grid>
+        </Viewbox>
+        <Viewbox Stretch="UniformToFill" HorizontalAlignment="Stretch" VerticalAlignment="Top">
+            <!-- Tiny moving shapes fade individually: no full-viewport mask each frame. -->
+            <Grid Width="800" Height="460" ClipToBounds="True">
+            <!-- Static cosmic dust: no timer, animation, blur or hit targets. -->
+            <Canvas ClipToBounds="True" IsHitTestVisible="False">
+                <Ellipse Canvas.Left="20" Canvas.Top="103" Width="1.2" Height="1.2" Fill="#B49B55" Opacity="0.35" />
+                <Ellipse Canvas.Left="68" Canvas.Top="232" Width="1" Height="1" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="149" Canvas.Top="42" Width="1.5" Height="1.5" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="199" Canvas.Top="302" Width="1" Height="1" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="276" Canvas.Top="89" Width="1.2" Height="1.2" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="325" Canvas.Top="207" Width="1" Height="1" Fill="#B49B55" Opacity="0.35" />
+                <Ellipse Canvas.Left="397" Canvas.Top="32" Width="1.5" Height="1.5" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="451" Canvas.Top="118" Width="1" Height="1" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="514" Canvas.Top="53" Width="1.2" Height="1.2" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="574" Canvas.Top="234" Width="1" Height="1" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="630" Canvas.Top="104" Width="1.5" Height="1.5" Fill="#B49B55" Opacity="0.35" />
+                <Ellipse Canvas.Left="688" Canvas.Top="310" Width="1" Height="1" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="745" Canvas.Top="53" Width="1.2" Height="1.2" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="776" Canvas.Top="194" Width="1" Height="1" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="102" Canvas.Top="348" Width="1" Height="1" Fill="#7D91A8" Opacity="0.35" />
+                <Ellipse Canvas.Left="535" Canvas.Top="355" Width="1.2" Height="1.2" Fill="#B49B55" Opacity="0.35" />
+            </Canvas>
+            <!-- Sparse native shapes share the existing lifecycle-bound signal timer. -->
+            <Canvas ClipToBounds="True">
+                <Ellipse x:Name="starOne" Width="1.5" Height="1.5" Fill="{DynamicResource TermMuted}" Opacity="0.35" />
+                <Ellipse x:Name="starTwo" Width="2" Height="2" Fill="#D4BD77" Opacity="0.25" />
+                <Ellipse x:Name="starThree" Width="1" Height="1" Fill="{DynamicResource TermMuted}" Opacity="0.30" />
+                <Ellipse x:Name="starFour" Width="1.5" Height="1.5" Fill="#D4BD77" Opacity="0.25" />
+                <Ellipse x:Name="starFive" Width="1" Height="1" Fill="{DynamicResource TermMuted}" Opacity="0.35" />
+                <Ellipse x:Name="starSix" Width="1.5" Height="1.5" Fill="{DynamicResource TermMuted}" Opacity="0.25" />
+                <Ellipse x:Name="starSeven" Width="1" Height="1" Fill="#D4BD77" Opacity="0.30" />
+                <Ellipse x:Name="starEight" Width="2" Height="2" Fill="{DynamicResource TermMuted}" Opacity="0.25" />
+            </Canvas>
+            <Canvas>
+                <Ellipse x:Name="signalOne" Width="5" Height="5" Fill="#FFE58A" />
+                <Ellipse x:Name="signalTwo" Width="4" Height="4" Fill="#FFD400" />
+                <Ellipse x:Name="nodePulse" Width="12" Height="12" Stroke="#FFD400" StrokeThickness="1" />
+            </Canvas>
+            </Grid>
+        </Viewbox>
+    </Grid>
+</UserControl>

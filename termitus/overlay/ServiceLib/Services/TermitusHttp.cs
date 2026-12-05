@@ -11,7 +11,7 @@ public sealed record TermitusHttpResult(int? Status, string? Body, TimeSpan? Ret
 ///  - the URL is a secret (subscription token / login code inside): never logged,
 ///    exceptions are logged by type only;
 ///  - through the local SOCKS inbound when a port is given (we are connected),
-///    falling back to direct, exactly like TermitusAccount;
+///    falling back to direct for read-only requests only;
 ///  - bodies capped at 256 KB; clients are reused (support polls every 10 s
 ///    while its page is open, a new TLS handshake each time would be wasteful).
 /// </summary>
@@ -67,7 +67,7 @@ public static class TermitusHttp
 
     /// <param name="userAgent">null = TER/version; the updater passes the bare generic "TER" (no version, no identifiers).</param>
     public static async Task<TermitusHttpResult> SendAsync(HttpMethod method, string url, string? json, int? socksPort,
-        TimeSpan timeout, CancellationToken ct, string? userAgent = null)
+        TimeSpan timeout, CancellationToken ct, string? userAgent = null, string? loginVerifier = null)
     {
         int?[] routes = socksPort is > 0 ? [socksPort, null] : [null];
         foreach (var port in routes)
@@ -79,6 +79,8 @@ public static class TermitusHttp
                 using var req = new HttpRequestMessage(method, url);
                 req.Headers.UserAgent.TryParseAdd(userAgent ?? UserAgent);
                 req.Headers.Accept.ParseAdd("application/json");
+                if (loginVerifier != null)
+                    req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", loginVerifier);
                 if (json != null)
                 {
                     req.Content = new StringContent(json, Encoding.UTF8, "application/json");
@@ -87,12 +89,21 @@ public static class TermitusHttp
                 string? body = null;
                 if (resp.Content.Headers.ContentLength is null or <= MaxBody)
                 {
-                    body = await resp.Content.ReadAsStringAsync(cts.Token);
-                    if (body.Length > MaxBody)
+                    try
                     {
-                        body = null;
+                        // Bound decompressed bytes while reading, not after allocating the entire response.
+                        // LoadIntoBufferAsync also preserves HttpContent's charset/BOM handling below.
+                        await resp.Content.LoadIntoBufferAsync(MaxBody, cts.Token);
+                        body = await resp.Content.ReadAsStringAsync(cts.Token);
+                    }
+                    catch (HttpRequestException) when (!cts.IsCancellationRequested)
+                    {
+                        // Headers arrived but the body is oversized or incomplete. Do not replay a POST.
+                        return new TermitusHttpResult(null, null);
                     }
                 }
+                if (resp.Content.Headers.ContentLength is > MaxBody)
+                    return new TermitusHttpResult(null, null);
                 string? reason = resp.Headers.TryGetValues("X-Trial-Reason", out var rv) ? rv.FirstOrDefault() : null;
                 return new TermitusHttpResult((int)resp.StatusCode, body, RetryAfterOf(resp), reason);
             }
@@ -103,6 +114,10 @@ public static class TermitusHttp
             catch (Exception ex)
             {
                 Logging.SaveLog($"{_tag}: request failed via {(port == null ? "direct" : "proxy")} ({ex.GetType().Name})");
+                // A failed response does not prove a state-changing request was not committed.
+                // Read-only calls may change routes; POST must return uncertainty instead of sending twice.
+                if (method != HttpMethod.Get && method != HttpMethod.Head)
+                    return new TermitusHttpResult(null, null);
             }
         }
         return new TermitusHttpResult(null, null);
@@ -116,12 +131,23 @@ public static class TermitusHttp
         return t is { } v ? TimeSpan.FromSeconds(Math.Clamp(v.TotalSeconds, 0, 600)) : null;
     }
 
+    public static bool IsSafeBrowserUrl(string? url)
+        => url != null && !url.Any(char.IsControl)
+           && Uri.TryCreate(url, UriKind.Absolute, out var u)
+           && u.Scheme == Uri.UriSchemeHttps && u.UserInfo.Length == 0 && u.Host.Length > 0;
+
     /// <summary>
     /// Opens an https link in the browser / Telegram. Unlike ProcUtils.ProcessStart it
     /// never logs the exception message (it could carry the URL with a login code).
     /// </summary>
     public static bool OpenUrl(string url)
     {
+        // Defense in depth: no future caller may pass a file/custom executable URI to the OS shell.
+        if (!IsSafeBrowserUrl(url))
+        {
+            Logging.SaveLog($"{_tag}: rejected non-https browser target");
+            return false;
+        }
         if (TermitusTestHooks.NoOpen)
         {
             Logging.SaveLog($"{_tag}: open link suppressed (test instance, {(TermitusAccount.IsSafeRenewUrl(url) ? "our https link" : "other link")})");
@@ -129,7 +155,7 @@ public static class TermitusHttp
         }
         try
         {
-            using var p = Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+            using var p = Process.Start(new ProcessStartInfo { FileName = new Uri(url).AbsoluteUri, UseShellExecute = true });
             return true;
         }
         catch (Exception ex)
