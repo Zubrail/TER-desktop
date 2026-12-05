@@ -72,6 +72,7 @@ with tempfile.TemporaryDirectory(prefix='ter-nsis-') as td:
     deletes += '\n' + '\n'.join(f'  RMDir "$INSTDIR\\{name}"' for name in dirs)
     source = template.replace('@VERSION@', a.version).replace('@OUTPUT@', str(out)).replace('@PAYLOAD@', str(root / 'payload')).replace('@DELETE_PAYLOAD@', deletes)
     script = root / 'installer.nsi'
-    script.write_text(source)
+    # NSIS must decode localized safety messages consistently on every build host.
+    script.write_text(source, encoding='utf-8-sig')
     subprocess.run(['makensis', '-V3', str(script)], check=True)
 print(f'{hashlib.sha256(out.read_bytes()).hexdigest()}  {out.name}')

@@ -2,9 +2,20 @@
 $ErrorActionPreference = 'Stop'
 try {
     if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
-        Add-Type -TypeDefinition @'
+        # Windows PowerShell5.1 otherwise passes bare System.dll to csc. NSIS
+        # runs here from $PLUGINSDIR, which contains its native System.dll.
+        # Resolve references from already-loaded BCL types, never from cwd.
+        try {
+            $references = @(
+                [object].Assembly.Location
+                [System.Diagnostics.Process].Assembly.Location
+                [System.Linq.Enumerable].Assembly.Location
+                [System.Security.Principal.WindowsIdentity].Assembly.Location
+            ) | Select-Object -Unique
+            Add-Type -ReferencedAssemblies $references -ErrorAction Stop -TypeDefinition @'
 @LEGACY_PROCESS_SOURCE@
 '@
+        } catch { throw 'TER_PREFLIGHT_COMPILER_FAILED' }
         $blocking = [TerInstall.ProcessIdentity]::BlockingCurrentUserProcess()
         if ($blocking) { throw "Close the running TER application first: $blocking" }
     }

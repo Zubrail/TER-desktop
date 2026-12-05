@@ -18,6 +18,8 @@ VIAddVersionKey "LegalCopyright" "TER contributors"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Russian"
+LangString TERCompilerFailed ${LANG_ENGLISH} "Windows could not complete the TER safety check. No program or profile files were changed. Close this installer and report error TER-PREFLIGHT-01. Do not disable Windows security."
+LangString TERCompilerFailed ${LANG_RUSSIAN} "Windows не смогла выполнить проверку безопасности TER. Файлы программы и профиля не изменены. Закройте установщик и сообщите код TER-PREFLIGHT-01. Не отключайте защиту Windows."
 
 Var InstallLock
 Var UserSid
@@ -68,6 +70,11 @@ Var UserSid
 !macroend
 
 Function .onInit
+  ; Select the supported user UI language before any safety dialog.
+  System::Call 'kernel32::GetUserDefaultUILanguage() i.r0'
+  IntOp $0 $0 & 0x3ff
+  StrCmp $0 25 0 +2
+  StrCpy $LANGUAGE ${LANG_RUSSIAN}
   SetShellVarContext current
   !insertmacro AcquireInstallLock "install_"
   !insertmacro CheckAppClosed "install_"
@@ -87,7 +94,12 @@ Section "TER"
   Pop $0
   Pop $1
   StrCmp $0 0 previous_clean
+  StrCpy $2 $1 29
+  StrCmp $2 "TER_PREFLIGHT_COMPILER_FAILED" compiler_failed
   MessageBox MB_OK|MB_ICONEXCLAMATION "Previous program files could not be verified and were retained:$\r$\n$1"
+  Abort
+ compiler_failed:
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERCompilerFailed)"
   Abort
  previous_clean:
   IfFileExists "$INSTDIR\*" 0 stage
@@ -155,6 +167,10 @@ Section "TER"
 SectionEnd
 
 Function un.onInit
+  System::Call 'kernel32::GetUserDefaultUILanguage() i.r0'
+  IntOp $0 $0 & 0x3ff
+  StrCmp $0 25 0 +2
+  StrCpy $LANGUAGE ${LANG_RUSSIAN}
   SetShellVarContext current
   !insertmacro AcquireInstallLock "uninstall_"
   !insertmacro CheckAppClosed "uninstall_"
@@ -170,7 +186,12 @@ Function un.onInit
   Pop $0
   Pop $1
   StrCmp $0 0 paths_safe
+  StrCpy $2 $1 29
+  StrCmp $2 "TER_PREFLIGHT_COMPILER_FAILED" un_compiler_failed
   MessageBox MB_OK|MB_ICONEXCLAMATION "Uninstall path could not be verified and was retained:$\r$\n$1"
+  Abort
+ un_compiler_failed:
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERCompilerFailed)"
   Abort
  paths_safe:
 FunctionEnd

@@ -30,3 +30,15 @@ for case in ['owned','unknown','unknown_directory','modified','reparse','bad_man
   elif case=='validation_only':assert r.returncode==0 and owned.exists()
   else:assert r.returncode!=0 and owned.exists() and (root/'ter-owned-files.json').exists()
 print('Eight real PowerShell fixture phase checks passed (host OS, not native Windows acceptance)')
+# Force only the compiler branch with invalid synthetic source. Its failure must
+# remain fail-closed and must not expose compiler source/context through nsExec.
+with tempfile.TemporaryDirectory(prefix='ter-compiler-error-') as td:
+ base=pathlib.Path(td).resolve(); keep=base/'keep.txt';keep.write_text('keep')
+ failure=pathlib.Path(__file__).with_name('cleanup-previous.ps1').read_text().replace(
+  "if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)", 'if ($true)').replace(
+  '@LEGACY_PROCESS_SOURCE@', '// SYNTHETIC_COMPILER_CONTEXT_MUST_NOT_LEAK\ninvalid C#').replace('@APPROVED_HASHES@', "'synthetic-never-used'")
+ script=base/'failure.ps1';script.write_text(failure)
+ r=subprocess.run([pwsh,'-NoLogo','-NoProfile','-NonInteractive','-File',str(script)],env=dict(os.environ,LOCALAPPDATA=str(base)),capture_output=True,text=True)
+ assert r.returncode==1 and r.stdout.strip()=='TER_PREFLIGHT_COMPILER_FAILED' and not r.stderr.strip(), (r.returncode,r.stdout,r.stderr)
+ assert keep.read_text()=='keep'
+ print('Compiler failure is sanitized and fail-closed before file mutation')
