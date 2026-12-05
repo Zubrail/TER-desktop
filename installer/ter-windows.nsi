@@ -21,11 +21,33 @@ VIAddVersionKey "LegalCopyright" "TER contributors"
 LangString TERCompilerFailed ${LANG_ENGLISH} "Windows could not complete the TER safety check. No program or profile files were changed. Close this installer and report error TER-PREFLIGHT-01. Do not disable Windows security."
 LangString TERCompilerFailed ${LANG_RUSSIAN} "Windows не смогла выполнить проверку безопасности TER. Файлы программы и профиля не изменены. Закройте установщик и сообщите код TER-PREFLIGHT-01. Не отключайте защиту Windows."
 
+LangString TERLockFailed ${LANG_ENGLISH} "The Windows installation lock could not be acquired. Nothing was changed."
+LangString TERLockFailed ${LANG_RUSSIAN} "Не удалось получить блокировку установки Windows. Ничего не изменено."
+LangString TERLockConflict ${LANG_ENGLISH} "Another TER installer or updater is running. Close it before continuing."
+LangString TERLockConflict ${LANG_RUSSIAN} "Уже запущен другой установщик или обновление TER. Закройте его перед продолжением."
+LangString TERCloseApp ${LANG_ENGLISH} "Close TER, including its tray icon, before continuing."
+LangString TERCloseApp ${LANG_RUSSIAN} "Перед продолжением закройте TER, в том числе через значок в области уведомлений."
+LangString TERPreviousUnsafe ${LANG_ENGLISH} "Previous program files could not be verified and were retained:$\r$\n$1"
+LangString TERPreviousUnsafe ${LANG_RUSSIAN} "Не удалось проверить файлы предыдущей программы. Они сохранены:$\r$\n$1"
+LangString TERUnmanaged ${LANG_ENGLISH} "An unmanaged installation exists in $INSTDIR. Move that program folder first. Your profile is stored separately and must be kept."
+LangString TERUnmanaged ${LANG_RUSSIAN} "В $INSTDIR находится установка, не зарегистрированная этим установщиком. Сначала переместите эту папку программы. Профиль хранится отдельно — его необходимо сохранить."
+LangString TERRetainedFolders ${LANG_ENGLISH} "A previous installation or rollback folder needs review: $INSTDIR.pending / $INSTDIR.previous. Nothing was deleted."
+LangString TERRetainedFolders ${LANG_RUSSIAN} "Необходимо проверить папку предыдущей установки или восстановления: $INSTDIR.pending / $INSTDIR.previous. Ничего не удалено."
+LangString TERInstallFailed ${LANG_ENGLISH} "Installation failed at TER-INSTALL-$InstallStage. Staging files were retained for review; your profile was not touched. An earlier installation may need recovery.$RecoveryReceipt"
+LangString TERInstallFailed ${LANG_RUSSIAN} "Установка не завершена: TER-INSTALL-$InstallStage. Подготовленные файлы сохранены для проверки; профиль не изменён. Предыдущей установке может потребоваться восстановление.$RecoveryReceipt"
+LangString TERUninstallUnsafe ${LANG_ENGLISH} "Uninstall path could not be verified and was retained:$\r$\n$1"
+LangString TERUninstallUnsafe ${LANG_RUSSIAN} "Не удалось проверить путь удаления. Файлы сохранены:$\r$\n$1"
+LangString TERUninstallRecovery ${LANG_ENGLISH} "TER-UNINSTALL-RECOVERY-INCOMPLETE: retained files require review"
+LangString TERUninstallRecovery ${LANG_RUSSIAN} "TER-UNINSTALL-RECOVERY-INCOMPLETE: необходимо проверить сохранённые файлы"
+LangString TERUninstallFailed ${LANG_ENGLISH} "TER uninstall could not finish. The Apps entry and remaining files may require review. Your profile was not touched.$RecoveryReceipt"
+LangString TERUninstallFailed ${LANG_RUSSIAN} "Удаление TER не завершено. Может потребоваться проверка записи в списке приложений и оставшихся файлов. Профиль не изменён.$RecoveryReceipt"
+
 Var InstallLock
 Var UserSid
 Var InstallStage
 Var HadPrevious
 Var RecoveryFailed
+Var RecoveryReceipt
 
 !macro AcquireInstallLock Prefix
   System::Call 'kernel32::GetCurrentProcess() p.r0'
@@ -54,11 +76,11 @@ Var RecoveryFailed
   System::Free $3
   System::Call 'kernel32::CloseHandle(p r1)'
  ${Prefix}lock_failed:
-  MessageBox MB_OK|MB_ICONEXCLAMATION "The Windows installation lock could not be acquired. Nothing was changed." /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERLockFailed)" /SD IDOK
   Abort
  ${Prefix}lock_conflict:
   System::Call 'kernel32::CloseHandle(p $InstallLock)'
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Another TER installer or updater is running. Close it before continuing." /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERLockConflict)" /SD IDOK
   Abort
  ${Prefix}lock_ok:
 !macroend
@@ -67,7 +89,7 @@ Var RecoveryFailed
   System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Global\TER-App-$UserSid") p.r0'
   StrCmp $0 0 ${Prefix}app_closed
   System::Call 'kernel32::CloseHandle(p r0)'
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Close TER, including its tray icon, before continuing." /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERCloseApp)" /SD IDOK
   Abort
  ${Prefix}app_closed:
 !macroend
@@ -119,7 +141,7 @@ Section "TER"
   StrCmp $0 0 previous_clean
   StrCpy $2 $1 29
   StrCmp $2 "TER_PREFLIGHT_COMPILER_FAILED" compiler_failed
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Previous program files could not be verified and were retained:$\r$\n$1" /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERPreviousUnsafe)" /SD IDOK
   Abort
  compiler_failed:
   MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERCompilerFailed)" /SD IDOK
@@ -128,10 +150,10 @@ Section "TER"
   IfFileExists "$INSTDIR\*" 0 stage
   ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\TER" "InstallLocation"
   StrCmp $1 "$INSTDIR" stage
-  MessageBox MB_OK|MB_ICONEXCLAMATION "An unmanaged installation exists in $INSTDIR. Move that program folder first. Your profile is stored separately and must be kept." /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERUnmanaged)" /SD IDOK
   Abort
  blocked:
-  MessageBox MB_OK|MB_ICONEXCLAMATION "A previous installation or rollback folder needs review: $INSTDIR.pending / $INSTDIR.previous. Nothing was deleted." /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERRetainedFolders)" /SD IDOK
   Abort
  stage:
   StrCpy $HadPrevious 0
@@ -220,8 +242,11 @@ Section "TER"
  recovery_result:
   StrCmp $RecoveryFailed 1 0 failed
   StrCpy $InstallStage "recovery-incomplete"
+  !insertmacro RegistrationState "retain" install_receipt_result
+ install_receipt_result:
+  StrCpy $RecoveryReceipt "$\r$\n$1"
  failed:
-  MessageBox MB_OK|MB_ICONSTOP "Installation failed at TER-INSTALL-$InstallStage. Staging files were retained for review; your profile was not touched. An earlier installation may need recovery." /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "$(TERInstallFailed)" /SD IDOK
   SetErrorLevel 1
   Abort
  done:
@@ -253,7 +278,7 @@ Function un.onInit
   StrCmp $0 0 paths_safe
   StrCpy $2 $1 29
   StrCmp $2 "TER_PREFLIGHT_COMPILER_FAILED" un_compiler_failed
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Uninstall path could not be verified and was retained:$\r$\n$1" /SD IDOK
+  MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERUninstallUnsafe)" /SD IDOK
   Abort
  un_compiler_failed:
   MessageBox MB_OK|MB_ICONEXCLAMATION "$(TERCompilerFailed)" /SD IDOK
@@ -281,9 +306,8 @@ Section "Uninstall"
   IfFileExists "$LOCALAPPDATA\TER-Installer\Uninstall.exe" 0 +3
   Delete "$LOCALAPPDATA\TER-Installer\Uninstall.exe"
   IfErrors uninstall_failed
-  IfFileExists "$LOCALAPPDATA\TER-Installer\." 0 +3
-  RMDir "$LOCALAPPDATA\TER-Installer"
-  IfErrors uninstall_failed
+  ; Retained recovery receipts and unknown metadata are intentionally preserved.
+  ; Removing the exact owned uninstaller succeeded; its parent may remain.
   IfErrors uninstall_failed
   IfFileExists "$INSTDIR\ter-owned-files.json" 0 +3
   Delete "$INSTDIR\ter-owned-files.json"
@@ -297,6 +321,7 @@ Section "Uninstall"
   IfErrors uninstall_failed
   Goto uninstall_done
  uninstall_failed:
+  StrCpy $RecoveryFailed 0
   ; Missing payload files are allowed by the ownership preflight on a retry.
   ; Preserve its original manifest and restore the Apps/shortcut/uninstaller state.
   ClearErrors
@@ -304,13 +329,21 @@ Section "Uninstall"
   IfFileExists "$PLUGINSDIR\ter-owned-files.json" 0 uninstall_restore_registration
   CreateDirectory "$INSTDIR"
   CopyFiles /SILENT "$PLUGINSDIR\ter-owned-files.json" "$INSTDIR"
+  IfErrors 0 uninstall_restore_registration
+  StrCpy $RecoveryFailed 1
  uninstall_restore_registration:
   !insertmacro RegistrationState "restore" uninstall_recovery_failed
-  Goto uninstall_report
+  Goto uninstall_recovery_result
  uninstall_recovery_failed:
-  DetailPrint "TER-UNINSTALL-RECOVERY-INCOMPLETE: retained files require review"
+  StrCpy $RecoveryFailed 1
+ uninstall_recovery_result:
+  StrCmp $RecoveryFailed 1 0 uninstall_report
+  !insertmacro RegistrationState "retain" uninstall_receipt_result
+ uninstall_receipt_result:
+  StrCpy $RecoveryReceipt "$\r$\n$1"
+  DetailPrint "$(TERUninstallRecovery)"
  uninstall_report:
-  MessageBox MB_OK|MB_ICONSTOP "TER uninstall could not finish. The Apps entry and remaining files may require review. Your profile was not touched." /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "$(TERUninstallFailed)" /SD IDOK
   SetErrorLevel 1
   Abort
  uninstall_done:

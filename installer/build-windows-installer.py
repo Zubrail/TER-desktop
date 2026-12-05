@@ -52,8 +52,8 @@ with tempfile.TemporaryDirectory(prefix='ter-nsis-') as td:
     manifests = Path(__file__).with_name('manifests')
     manifests.mkdir(exist_ok=True)
     if a.register_manifest:
-        (manifests / (manifest_hash + '.json')).write_text(manifest)
-    (root / 'payload' / 'ter-owned-files.json').write_text(manifest)
+        (manifests / (manifest_hash + '.json')).write_text(manifest, encoding='utf-8')
+    (root / 'payload' / 'ter-owned-files.json').write_text(manifest, encoding='utf-8')
     if a.manifest_only:
         print(manifest_hash)
         raise SystemExit(0)
@@ -63,10 +63,10 @@ with tempfile.TemporaryDirectory(prefix='ter-nsis-') as td:
         if digest != old.stem:
             raise SystemExit('ownership manifest hash mismatch')
         approved.append("'" + digest + "'")
-    legacy_source = Path(__file__).parent.parent.joinpath('termitus/overlay/ServiceLib/Services/TermitusWinProcessIdentity.cs').read_text()
-    cleanup = Path(__file__).with_name('cleanup-previous.ps1').read_text().replace('@APPROVED_HASHES@', ','.join(approved)).replace('@LEGACY_PROCESS_SOURCE@', legacy_source)
-    (root / 'cleanup-previous.ps1').write_text(cleanup)
-    template = Path(__file__).with_name('ter-windows.nsi').read_text().replace('@CLEANUP@', str(root / 'cleanup-previous.ps1'))
+    legacy_source = Path(__file__).parent.parent.joinpath('termitus/overlay/ServiceLib/Services/TermitusWinProcessIdentity.cs').read_text(encoding='utf-8')
+    cleanup = Path(__file__).with_name('cleanup-previous.ps1').read_text(encoding='utf-8').replace('@APPROVED_HASHES@', ','.join(approved)).replace('@LEGACY_PROCESS_SOURCE@', legacy_source)
+    (root / 'cleanup-previous.ps1').write_text(cleanup, encoding='utf-8')
+    template = Path(__file__).with_name('ter-windows.nsi').read_text(encoding='utf-8').replace('@CLEANUP@', str(root / 'cleanup-previous.ps1'))
     deletes = '\n'.join(f'  IfFileExists "$INSTDIR\\{name}" 0 +3\n  Delete "$INSTDIR\\{name}"\n  IfErrors uninstall_failed' for name in files if name != 'ter-owned-files.json')
     dirs = sorted({str(PurePosixPath(f.replace('\\', '/')).parent).replace('/', '\\') for f in files} - {'.'}, key=lambda s: (-s.count('\\'), s))
     deletes += '\n' + '\n'.join(f'  RMDir "$INSTDIR\\{name}"' for name in dirs)

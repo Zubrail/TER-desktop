@@ -35,6 +35,50 @@ try {
     $stateMode = $env:TER_INSTALLER_STATE_MODE
     if ($stateMode) {
         $stateRoot = $env:TER_INSTALLER_STATE_ROOT
+        if ($stateMode -eq 'retain') {
+            $destination = ''
+            try {
+                Assert-NoReparseAncestors $stateRoot
+                $parent = Join-Path $env:LOCALAPPDATA 'TER-Installer'
+                Assert-NoReparseAncestors $parent
+                [IO.Directory]::CreateDirectory($parent) | Out-Null
+                $destination = Join-Path $parent ('Recovery-' + [Guid]::NewGuid().ToString('N'))
+                if (Test-Path -LiteralPath $destination) { throw 'Recovery destination already exists' }
+                [IO.Directory]::CreateDirectory($destination) | Out-Null
+                Assert-NoReparseAncestors $destination
+                $required = Join-Path $stateRoot 'registration-state.json'
+                if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw 'Registration snapshot missing' }
+                # Preserve uninstall retry metadata only if its exact manifest is compiled-approved.
+                $receiptNames = @('registration-state.json','registration-0.bak','registration-1.bak','registration-2.bak')
+                $ownership = Join-Path $stateRoot 'ter-owned-files.json'
+                if (Test-Path -LiteralPath $ownership) {
+                    Assert-NoReparseAncestors $ownership
+                    $approvedReceiptManifests = @(@APPROVED_HASHES@)
+                    $ownershipHash = (Get-FileHash -LiteralPath $ownership -Algorithm SHA256).Hash.ToLowerInvariant()
+                    if ($approvedReceiptManifests -notcontains $ownershipHash) { throw 'Unapproved recovery ownership manifest retained privately' }
+                    $receiptNames += 'ter-owned-files.json'
+                }
+                # Exact private snapshot files only; no profile, scan, or recursive copy.
+                foreach ($name in $receiptNames) {
+                    $source = Join-Path $stateRoot $name
+                    if (!(Test-Path -LiteralPath $source)) { continue }
+                    Assert-NoReparseAncestors $source
+                    $target = Join-Path $destination $name
+                    $input = [IO.File]::Open($source,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+                    try {
+                        # CreateNew never overwrites an existing file, even on a collision.
+                        $output = [IO.File]::Open($target,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                        try { $input.CopyTo($output) } finally { $output.Dispose() }
+                    } finally { $input.Dispose() }
+                    if ((Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $target).Hash) { throw 'Recovery copy hash mismatch' }
+                }
+                Write-Output ('TER-RECOVERY-SAVED: ' + $destination)
+                exit 0
+            } catch {
+                Write-Output ('TER-RECOVERY-SAVE-FAILED: ' + $destination)
+                exit 1
+            }
+        }
         Assert-NoReparseAncestors $stateRoot
         if (!(Test-Path -LiteralPath $stateRoot -PathType Container)) { throw 'Registration state directory missing' }
         $stateFile = Join-Path $stateRoot 'registration-state.json'

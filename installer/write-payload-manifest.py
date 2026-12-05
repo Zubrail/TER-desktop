@@ -14,4 +14,4 @@ for item in sorted(a.directory.rglob('*')):
     if item.is_file() and item.name != 'ter-owned-files.json':
         files.append({'path': item.relative_to(a.directory).as_posix(), 'sha256': hashlib.sha256(item.read_bytes()).hexdigest()})
 manifest = json.dumps({'files': files}, sort_keys=True, separators=(',', ':'))
-(a.directory / 'ter-owned-files.json').write_text(manifest)
+(a.directory / 'ter-owned-files.json').write_text(manifest, encoding='utf-8')

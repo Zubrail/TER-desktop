@@ -1,5 +1,6 @@
 """Build-input safety tests; these do not substitute for native Windows tests."""
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
@@ -37,7 +38,7 @@ class PayloadTests(unittest.TestCase):
 
 class StagingDirectoryTests(unittest.TestCase):
     def test_current_directory_leaves_staging_before_every_rename(self):
-        source = SCRIPT.with_name('ter-windows.nsi').read_text()
+        source = SCRIPT.with_name('ter-windows.nsi').read_text(encoding='utf-8')
         section = source.split(' stage:', 1)[1].split('SectionEnd', 1)[0]
         current = None
         renames = 0
@@ -53,8 +54,19 @@ class StagingDirectoryTests(unittest.TestCase):
         self.assertEqual(shortcut.rsplit('SetOutPath ', 1)[1].splitlines()[0], '"$INSTDIR"')
         rollback = section.split(' postfailed:', 1)[1]
         self.assertLess(rollback.index('SetOutPath "$PLUGINSDIR"'), rollback.index('Rename '))
-        self.assertIn('TER-INSTALL-$InstallStage', section)
+        self.assertIn('$(TERInstallFailed)', section)
+        self.assertIn('TER-INSTALL-$InstallStage', source)
         self.assertNotIn('was restored', section)
+
+class InstallerLanguageTests(unittest.TestCase):
+    def test_every_dialog_and_recovery_message_has_both_languages(self):
+        source = SCRIPT.with_name('ter-windows.nsi').read_text(encoding='utf-8')
+        for line in source.splitlines():
+            if line.strip().startswith(('MessageBox ', 'DetailPrint ')):
+                match = re.search(r'"\$\((TER\w+)\)"', line)
+                self.assertIsNotNone(match, line)
+                for language in ['ENGLISH', 'RUSSIAN']:
+                    self.assertRegex(source, rf'LangString {match[1]} \$\{{LANG_{language}\}} "[^"\n]+"')
 
 if __name__ == '__main__':
     unittest.main()
