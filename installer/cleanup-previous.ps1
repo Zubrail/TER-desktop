@@ -31,26 +31,98 @@ try {
             $cursor = $parent
         }
     }
+    # Registration rollback uses only the existing private installer directory.
+    $stateMode = $env:TER_INSTALLER_STATE_MODE
+    if ($stateMode) {
+        $stateRoot = $env:TER_INSTALLER_STATE_ROOT
+        Assert-NoReparseAncestors $stateRoot
+        if (!(Test-Path -LiteralPath $stateRoot -PathType Container)) { throw 'Registration state directory missing' }
+        $stateFile = Join-Path $stateRoot 'registration-state.json'
+        $program = Join-Path $env:LOCALAPPDATA 'Programs\TER'
+        $paths = @(
+            (Join-Path $env:LOCALAPPDATA 'TER-Installer\Uninstall.exe'),
+            (Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'TER.lnk'),
+            (Join-Path ([Environment]::GetFolderPath('Programs')) 'TER\TER.lnk')
+        )
+        foreach ($path in $paths) { Assert-NoReparseAncestors $path }
+        $registryPath = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\TER'
+        $names = @('DisplayName','DisplayVersion','Publisher','InstallLocation','DisplayIcon','UninstallString','NoModify','NoRepair')
+        if ($stateMode -eq 'snapshot') {
+            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($registryPath)
+            $values = @()
+            try {
+                foreach ($name in $names) {
+                    $exists = $key -and $key.GetValueNames() -contains $name
+                    if ($exists) {
+                        $values += @{name=$name;kind=[string]$key.GetValueKind($name);value=$key.GetValue($name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)}
+                    }
+                }
+                $files = @()
+                for ($i=0; $i -lt $paths.Count; $i++) {
+                    $exists = Test-Path -LiteralPath $paths[$i]
+                    if ($exists) {
+                        if (!(Test-Path -LiteralPath $paths[$i] -PathType Leaf)) { throw 'Registration file path is not a file' }
+                        Copy-Item -LiteralPath $paths[$i] -Destination (Join-Path $stateRoot ('registration-' + $i + '.bak'))
+                    }
+                    $files += @{exists=[bool]$exists}
+                }
+                @{keyExists=[bool]$key;values=$values;files=$files} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $stateFile -Encoding UTF8
+            } finally { if ($key) { $key.Dispose() } }
+            exit 0
+        }
+        if ($stateMode -eq 'restore') {
+            $state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+            if ($state.files.Count -ne 3) { throw 'Invalid registration state' }
+            $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($registryPath)
+            try {
+                foreach ($name in $names) {
+                    $saved = @($state.values | Where-Object name -eq $name)
+                    if (!$saved.Count) { $key.DeleteValue($name,$false); continue }
+                    $entry = $saved[0]
+                    $kind = [Microsoft.Win32.RegistryValueKind][Enum]::Parse([Microsoft.Win32.RegistryValueKind],[string]$entry.kind)
+                    $value = $entry.value
+                    switch ($kind) {
+                        DWord { $value = [int]$value }
+                        QWord { $value = [long]$value }
+                        Binary { $value = [byte[]]$value }
+                        None { $value = [byte[]]$value }
+                        MultiString { $value = [string[]]$value }
+                        default { $value = [string]$value }
+                    }
+                    $key.SetValue($name,$value,$kind)
+                }
+                $removeEmptyKey = !$state.keyExists -and !$key.ValueCount -and !$key.SubKeyCount
+            } finally { $key.Dispose() }
+            if ($removeEmptyKey) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($registryPath,$false) }
+            for ($i=0; $i -lt $paths.Count; $i++) {
+                if ($state.files[$i].exists) {
+                    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($paths[$i])) | Out-Null
+                    Copy-Item -LiteralPath (Join-Path $stateRoot ('registration-' + $i + '.bak')) -Destination $paths[$i] -Force
+                } elseif (Test-Path -LiteralPath $paths[$i]) {
+                    # Remove only this attempt's exact generated artifacts, never an unknown file.
+                    if ($i -eq 0) {
+                        $expected = Join-Path $stateRoot 'Uninstall.exe'
+                        if (!(Test-Path -LiteralPath $expected) -or (Get-FileHash -LiteralPath $expected).Hash -ne (Get-FileHash -LiteralPath $paths[$i]).Hash) { throw 'Unknown uninstaller retained' }
+                    } else {
+                        $shell = New-Object -ComObject WScript.Shell
+                        $shortcut = $shell.CreateShortcut($paths[$i])
+                        if ($shortcut.TargetPath -ne (Join-Path $program 'TER.exe') -or $shortcut.WorkingDirectory -ne $program) { throw 'Unknown shortcut retained' }
+                    }
+                    Remove-Item -LiteralPath $paths[$i] -Force
+                }
+            }
+            exit 0
+        }
+        throw 'Unknown registration state operation'
+    }
     $root = Join-Path $env:LOCALAPPDATA 'Programs\TER.previous'
     Assert-NoReparseAncestors $root
     Assert-NoReparseAncestors (Join-Path $env:LOCALAPPDATA 'Programs\TER')
     Assert-NoReparseAncestors (Join-Path $env:LOCALAPPDATA 'Programs\TER.pending')
     Assert-NoReparseAncestors (Join-Path $env:LOCALAPPDATA 'TER-Installer')
     Assert-NoReparseAncestors (Join-Path $env:LOCALAPPDATA 'TER-Installer\Uninstall.exe')
-    if ($env:TER_INSTALLER_VALIDATE_ONLY -eq '1') {
-        $current = Join-Path $env:LOCALAPPDATA 'Programs\TER'
-        if (Test-Path -LiteralPath $current) {
-            $queue = New-Object 'System.Collections.Generic.Queue[string]'
-            $queue.Enqueue($current)
-            while ($queue.Count) {
-                foreach ($item in @(Get-ChildItem -LiteralPath $queue.Dequeue() -Force)) {
-                    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Reparse point retained: $($item.FullName)" }
-                    if ($item.PSIsContainer) { $queue.Enqueue($item.FullName) }
-                }
-            }
-        }
-        exit 0
-    }
+    $validateOnly = $env:TER_INSTALLER_VALIDATE_ONLY -eq '1'
+    if ($validateOnly) { $root = Join-Path $env:LOCALAPPDATA 'Programs\TER' }
     if (!(Test-Path -LiteralPath $root)) { exit 0 }
     $items = @()
     $queue = New-Object 'System.Collections.Generic.Queue[string]'
@@ -89,6 +161,7 @@ try {
         $actual = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -ne $known[$relative]) { throw "Modified file retained: $($item.FullName)" }
     }
+    if ($validateOnly) { exit 0 }
     # Missing owned files are harmless. Never recursively delete a directory.
     foreach ($item in $items) { if (!$item.PSIsContainer) { Remove-Item -LiteralPath $item.FullName -Force } }
     foreach ($item in ($items | Where-Object PSIsContainer | Sort-Object { $_.FullName.Length } -Descending)) {

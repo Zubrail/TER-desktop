@@ -6,7 +6,7 @@ a=p.parse_args()
 legacy=pathlib.Path(__file__).parent.parent.joinpath('termitus/overlay/ServiceLib/Services/TermitusWinProcessIdentity.cs').read_text()
 source=pathlib.Path(__file__).with_name('cleanup-previous.ps1').read_text().replace('@LEGACY_PROCESS_SOURCE@', legacy)
 pwsh=a.pwsh
-for case in ['owned','unknown','unknown_directory','modified','reparse','bad_manifest','validation_only','validation_reparse']:
+for case in ['owned','unknown','unknown_directory','modified','reparse','bad_manifest','validation_only','validation_reparse','validation_modified','validation_unknown']:
  with tempfile.TemporaryDirectory(prefix='ter-cleanup-fixture-') as td:
   base=pathlib.Path(td).resolve(); root=base/'Programs'/'TER.previous';root.mkdir(parents=True)
   owned=root/'TER.exe';owned.write_bytes(b'SYNTHETIC NEVER RUN')
@@ -15,21 +15,26 @@ for case in ['owned','unknown','unknown_directory','modified','reparse','bad_man
   approved=hashlib.sha256(m.encode()).hexdigest()
   if case=='unknown_directory':(root/'customer').mkdir()
   if case=='bad_manifest':(root/'ter-owned-files.json').write_text('{}')
-  if case=='validation_reparse':
+  if case in ['validation_only','validation_reparse','validation_modified','validation_unknown']:
    current=base/'Programs'/'TER';current.mkdir()
+   (current/'TER.exe').write_bytes(owned.read_bytes())
+   (current/'ter-owned-files.json').write_text(m)
+  if case=='validation_modified':(current/'TER.exe').write_text('changed')
+  if case=='validation_unknown':(current/'customer.txt').write_text('keep')
+  if case=='validation_reparse':
    (current/'link').symlink_to(base/'elsewhere')
   if case=='unknown':(root/'customer.txt').write_text('keep')
   if case=='modified':owned.write_text('changed')
   if case=='reparse':(root/'link').symlink_to(base/'elsewhere')
   script=base/'cleanup.ps1';script.write_text(source.replace('@APPROVED_HASHES@',"'"+approved+"'"))
   env=dict(os.environ,LOCALAPPDATA=str(base))
-  if case in ['validation_only','validation_reparse']:env['TER_INSTALLER_VALIDATE_ONLY']='1'
+  if case in ['validation_only','validation_reparse','validation_modified','validation_unknown']:env['TER_INSTALLER_VALIDATE_ONLY']='1'
   r=subprocess.run([pwsh,'-NoLogo','-NoProfile','-NonInteractive','-File',str(script)],env=env,capture_output=True,text=True)
   print(case,r.returncode,r.stdout.strip(),r.stderr.strip())
   if case=='owned':assert r.returncode==0 and not root.exists()
-  elif case=='validation_only':assert r.returncode==0 and owned.exists()
+  elif case=='validation_only':assert r.returncode==0 and owned.exists() and (current/'TER.exe').exists()
   else:assert r.returncode!=0 and owned.exists() and (root/'ter-owned-files.json').exists()
-print('Eight real PowerShell fixture phase checks passed (host OS, not native Windows acceptance)')
+print('Ten real PowerShell fixture phase checks passed (host OS, not native Windows acceptance)')
 # Force only the compiler branch with invalid synthetic source. Its failure must
 # remain fail-closed and must not expose compiler source/context through nsExec.
 with tempfile.TemporaryDirectory(prefix='ter-compiler-error-') as td:

@@ -35,5 +35,26 @@ class PayloadTests(unittest.TestCase):
         item.external_attr = 0o120777 << 16
         self.assertNotEqual(self.validate((item, '../../elsewhere')).returncode, 0)
 
+class StagingDirectoryTests(unittest.TestCase):
+    def test_current_directory_leaves_staging_before_every_rename(self):
+        source = SCRIPT.with_name('ter-windows.nsi').read_text()
+        section = source.split(' stage:', 1)[1].split('SectionEnd', 1)[0]
+        current = None
+        renames = 0
+        for line in section.splitlines():
+            line = line.strip()
+            if line.startswith('SetOutPath '):
+                current = line.split(' ', 1)[1]
+            if line.startswith('Rename '):
+                renames += 1
+                self.assertEqual(current, '"$PLUGINSDIR"', line)
+        self.assertEqual(renames, 4)
+        shortcut = section.split('CreateShortcut', 1)[0]
+        self.assertEqual(shortcut.rsplit('SetOutPath ', 1)[1].splitlines()[0], '"$INSTDIR"')
+        rollback = section.split(' postfailed:', 1)[1]
+        self.assertLess(rollback.index('SetOutPath "$PLUGINSDIR"'), rollback.index('Rename '))
+        self.assertIn('TER-INSTALL-$InstallStage', section)
+        self.assertNotIn('was restored', section)
+
 if __name__ == '__main__':
     unittest.main()

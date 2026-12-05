@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix='ter-nsis-') as td:
     cleanup = Path(__file__).with_name('cleanup-previous.ps1').read_text().replace('@APPROVED_HASHES@', ','.join(approved)).replace('@LEGACY_PROCESS_SOURCE@', legacy_source)
     (root / 'cleanup-previous.ps1').write_text(cleanup)
     template = Path(__file__).with_name('ter-windows.nsi').read_text().replace('@CLEANUP@', str(root / 'cleanup-previous.ps1'))
-    deletes = '\n'.join(f'  Delete "$INSTDIR\\{name}"' for name in files)
+    deletes = '\n'.join(f'  IfFileExists "$INSTDIR\\{name}" 0 +3\n  Delete "$INSTDIR\\{name}"\n  IfErrors uninstall_failed' for name in files if name != 'ter-owned-files.json')
     dirs = sorted({str(PurePosixPath(f.replace('\\', '/')).parent).replace('/', '\\') for f in files} - {'.'}, key=lambda s: (-s.count('\\'), s))
     deletes += '\n' + '\n'.join(f'  RMDir "$INSTDIR\\{name}"' for name in dirs)
     source = template.replace('@VERSION@', a.version).replace('@OUTPUT@', str(out)).replace('@PAYLOAD@', str(root / 'payload')).replace('@DELETE_PAYLOAD@', deletes)
