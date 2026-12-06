@@ -7,6 +7,30 @@ import unittest
 
 
 class ProcessIdentityTests(unittest.TestCase):
+    def test_actual_owned_native_exit_zero_nonzero_and_timeout(self):
+        shell = shutil.which('powershell.exe') or shutil.which('pwsh')
+        if not shell:
+            self.skipTest('PowerShell unavailable')
+        source = pathlib.Path(__file__).with_name('check-windows-tun-path.ps1').read_text(encoding='utf-8-sig')
+        function = source[source.index('function Invoke-OwnedNativeCheck'):source.index('function Http-Probe')]
+        script = """
+param([string]$NativeShell)
+$ErrorActionPreference='Stop'
+function Check([bool]$ok,[string]$message) { if (!$ok) { throw $message } }
+FUNCTION
+$a=Invoke-OwnedNativeCheck $NativeShell '-NoLogo -NoProfile -NonInteractive -Command "exit 0"' 5000
+$b=Invoke-OwnedNativeCheck $NativeShell '-NoLogo -NoProfile -NonInteractive -Command "exit 7"' 5000
+$c=Invoke-OwnedNativeCheck $NativeShell '-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 10"' 100
+Check (!$a.timed_out -and $a.exit -eq 0 -and $a.native_handle_owned) 'Exit0 not captured'
+Check (!$b.timed_out -and $b.exit -eq 7 -and $b.native_handle_owned) 'Exit7 not captured'
+Check ($c.timed_out -and $c.native_handle_owned) 'Timeout not captured'
+""".replace('FUNCTION', function)
+        with tempfile.TemporaryDirectory() as temp:
+            target = pathlib.Path(temp) / 'native-exit.ps1'
+            target.write_text(script, encoding='utf-8-sig')
+            result = subprocess.run([shell, '-NoLogo', '-NoProfile', '-File', str(target), shell], capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+
     def test_observation_never_relaxes_cleanup_identity(self):
         shell = shutil.which('powershell.exe') or shutil.which('pwsh')
         if not shell:

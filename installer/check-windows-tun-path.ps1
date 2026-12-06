@@ -24,6 +24,31 @@ $md5 = [Security.Cryptography.MD5]::Create()
 try { $deviceGuid = [Guid]::new($md5.ComputeHash([Text.Encoding]::UTF8.GetBytes('wintunsingbox_tun'))) } finally { $md5.Dispose() }
 $deviceId = "SWD\Wintun\{$deviceGuid}"
 
+function Invoke-OwnedNativeCheck([string]$fileName,[string]$arguments,[int]$timeoutMs=5000) {
+    $process=[Diagnostics.Process]::new()
+    $started=$false
+    try {
+        $process.StartInfo=[Diagnostics.ProcessStartInfo]::new($fileName,$arguments)
+        $process.StartInfo.UseShellExecute=$false
+        $process.StartInfo.CreateNoWindow=$true
+        $process.StartInfo.RedirectStandardOutput=$true
+        $process.StartInfo.RedirectStandardError=$true
+        $started=$process.Start()
+        Check ($started) 'Owned native validation did not start'
+        # Process.Start retains its native handle, unlike Windows PowerShell5.1 Start-Process redirects.
+        Check ($process.Handle -ne [IntPtr]::Zero) 'Owned native validation handle unavailable'
+        $stdoutDrain=$process.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $stderrDrain=$process.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $finished=$process.WaitForExit($timeoutMs)
+        if (!$finished) { $process.Kill();Check ($process.WaitForExit(5000)) 'Owned native validation timeout cleanup failed' }
+        Check ($null -ne $process.ExitCode) 'Owned native validation exit code unavailable'
+        Check ($stdoutDrain.Wait(2000) -and $stderrDrain.Wait(2000)) 'Owned native validation output drain did not finish'
+        return [pscustomobject]@{exit=[int]$process.ExitCode;timed_out=(!$finished);native_handle_owned=$true}
+    } finally {
+        if ($started -and !$process.HasExited) { $process.Kill();$null=$process.WaitForExit(5000) }
+        $process.Dispose()
+    }
+}
 function Http-Probe {
     $curlArgs=@('--noproxy','*','--silent','--connect-timeout','3','--max-time','6','--output','NUL','--write-out','%{http_code}|%{ssl_verify_result}')
     if ($script:publicIp) { $curlArgs+=@('--resolve',('www.gstatic.com:443:'+$script:publicIp)) }
@@ -141,6 +166,12 @@ try {
     Check (!(Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue)) 'Existing TUN adapter is not owned by fixture'
     Check (!(Test-Path -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$deviceId")) 'Existing Wintun device is not owned by fixture'
     Check ((Get-FileHash $OldZip).Hash -eq '327a655ac5c66f5210b2e5fc91ecb9c99c7ad5d69c286ba4e9b7e0d9fd36174f') 'Released0.7 baseline ZIP mismatch'
+    $nativeShell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $exit0=Invoke-OwnedNativeCheck $nativeShell '-NoLogo -NoProfile -NonInteractive -Command "exit 0"' 5000
+    $exit7=Invoke-OwnedNativeCheck $nativeShell '-NoLogo -NoProfile -NonInteractive -Command "exit 7"' 5000
+    $timeout=Invoke-OwnedNativeCheck $nativeShell '-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 10"' 300
+    $result.native_exit_contract=[ordered]@{zero=$exit0;nonzero=$exit7;timeout=$timeout}
+    Check (!$exit0.timed_out -and $exit0.exit -eq 0 -and !$exit7.timed_out -and $exit7.exit -eq 7 -and $timeout.timed_out) 'Actual native exit/timeout contract failed'
     $ownsFixtureScope=$true
     New-Item -ItemType Directory -Path $stage | Out-Null
     Expand-Archive $OldZip (Join-Path $stage 'old')
@@ -243,12 +274,9 @@ try {
     [IO.File]::WriteAllText($serverConfig,$serverJson,[Text.UTF8Encoding]::new($false))
     $serverBytes=[IO.File]::ReadAllBytes($serverConfig)
     Check (!($serverBytes.Length -ge 3 -and $serverBytes[0] -eq 239 -and $serverBytes[1] -eq 187 -and $serverBytes[2] -eq 191)) 'Fixture JSON must be UTF8 without BOM'
-    $validationOut=Join-Path $stage 'gui-server-validation.stdout'
-    $validationErr=Join-Path $stage 'gui-server-validation.stderr'
-    $validation=Start-Process -FilePath $originalXray[0].FullName -ArgumentList @('run','-test','-c',('"'+$serverConfig+'"')) -PassThru -RedirectStandardOutput $validationOut -RedirectStandardError $validationErr -WindowStyle Hidden
-    if (!$validation.WaitForExit(5000)) { Stop-Process -Id $validation.Id -Force;throw 'Exact packaged fixture configuration validation timed out' }
-    $result.loopback_server=[ordered]@{config_utf8_no_bom=$true;configuration_test_exit=$validation.ExitCode}
-    Check ($validation.ExitCode -eq 0) 'Exact packaged Xray rejected synthetic loopback configuration'
+    $validation=Invoke-OwnedNativeCheck $originalXray[0].FullName ('run -test -c "'+$serverConfig+'"') 5000
+    $result.loopback_server=[ordered]@{config_utf8_no_bom=$true;configuration_test_exit=$validation.exit;configuration_test_timed_out=$validation.timed_out;native_handle_owned=$validation.native_handle_owned}
+    Check (!$validation.timed_out -and $validation.exit -eq 0) 'Exact packaged Xray rejected or timed out validating synthetic loopback configuration'
     $serverProcess=Start-Process -FilePath $originalXray[0].FullName -ArgumentList @('run','-c',('"'+$serverConfig+'"')) -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $stage 'gui-server.stderr') -RedirectStandardOutput (Join-Path $stage 'gui-server.stdout')
     $fixtureServer=@{pid=$serverProcess.Id;path=$originalXray[0].FullName;ticks=$serverProcess.StartTime.ToUniversalTime().Ticks}
     $until=[DateTime]::UtcNow.AddSeconds(5)
