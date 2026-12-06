@@ -101,7 +101,7 @@ function Use-ConnectionButton([string]$expected='Connected', [bool]$invoke=$true
             $connectButtons=@($buttons | Where-Object { $_.Current.Name -in @('Turn protection on or off','Включить или выключить защиту') })
             $observed=@($connectButtons | ForEach-Object {
                 $help=$_.Current.HelpText
-                @{name=$_.Current.Name;help_state=if ($help -in @('Connected','Подключено','Disconnected','Отключено','Connecting','Подключение','Disconnecting','Отключение')) {$help} else {'other'};enabled=$_.Current.IsEnabled;offscreen=$_.Current.IsOffscreen}
+                @{name=$_.Current.Name;help_state=if ($help -in @('Connected','Подключено','Disconnected','Отключено','Connecting','Подключение','Disconnecting','Отключение','Needs attention','Нужно внимание','Subscription expired','Подписка истекла','No connection to the TER server','Нет связи с сервером TER')) {$help} else {'other'};enabled=$_.Current.IsEnabled;offscreen=$_.Current.IsOffscreen}
             })
             $expectedStates=if ($expected -eq 'Connected') {@('Connected','Подключено')} else {@('Disconnected','Отключено')}
             $buttonsFound=@($connectButtons | Where-Object { $_.Current.HelpText -in $expectedStates -and $_.Current.IsEnabled -and !$_.Current.IsOffscreen })
@@ -219,8 +219,18 @@ try {
     $originalXray=@(Get-ChildItem (Join-Path $stage 'fixed\TER') -Recurse -File -Filter 'xray.exe')
     Check ($originalXray.Count -eq 1) 'Ambiguous original fixture server core'
     $serverConfig=Join-Path $stage 'gui-loopback-server.json'
-    @{log=@{loglevel='none'};inbounds=@(@{tag='ci-loopback-socks';listen='127.0.0.1';port=$serverPort;protocol='socks';settings=@{auth='noauth';udp=$true;ip='127.0.0.1'}});outbounds=@(@{tag='direct';protocol='freedom';settings=@{}})} | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $serverConfig
-    $serverProcess=Start-Process -FilePath $originalXray[0].FullName -ArgumentList @('run','-c',('"'+$serverConfig+'"')) -PassThru -WindowStyle Hidden
+    $serverJson=@{log=@{loglevel='none'};inbounds=@(@{tag='ci-loopback-socks';listen='127.0.0.1';port=$serverPort;protocol='socks';settings=@{auth='noauth';udp=$true;ip='127.0.0.1'}});outbounds=@(@{tag='direct';protocol='freedom';settings=@{}})} | ConvertTo-Json -Depth 8
+    # Windows PowerShell5.1 Set-Content UTF8 writes a BOM, which Xray rejects.
+    [IO.File]::WriteAllText($serverConfig,$serverJson,[Text.UTF8Encoding]::new($false))
+    $serverBytes=[IO.File]::ReadAllBytes($serverConfig)
+    Check (!($serverBytes.Length -ge 3 -and $serverBytes[0] -eq 239 -and $serverBytes[1] -eq 187 -and $serverBytes[2] -eq 191)) 'Fixture JSON must be UTF8 without BOM'
+    $validationOut=Join-Path $stage 'gui-server-validation.stdout'
+    $validationErr=Join-Path $stage 'gui-server-validation.stderr'
+    $validation=Start-Process -FilePath $originalXray[0].FullName -ArgumentList @('run','-test','-c',('"'+$serverConfig+'"')) -PassThru -RedirectStandardOutput $validationOut -RedirectStandardError $validationErr -WindowStyle Hidden
+    if (!$validation.WaitForExit(5000)) { Stop-Process -Id $validation.Id -Force;throw 'Exact packaged fixture configuration validation timed out' }
+    $result.loopback_server=[ordered]@{config_utf8_no_bom=$true;configuration_test_exit=$validation.ExitCode}
+    Check ($validation.ExitCode -eq 0) 'Exact packaged Xray rejected synthetic loopback configuration'
+    $serverProcess=Start-Process -FilePath $originalXray[0].FullName -ArgumentList @('run','-c',('"'+$serverConfig+'"')) -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $stage 'gui-server.stderr') -RedirectStandardOutput (Join-Path $stage 'gui-server.stdout')
     $fixtureServer=@{pid=$serverProcess.Id;path=$originalXray[0].FullName;ticks=$serverProcess.StartTime.ToUniversalTime().Ticks}
     $until=[DateTime]::UtcNow.AddSeconds(5)
     do {
@@ -228,6 +238,16 @@ try {
         try { $client.Connect('127.0.0.1',$serverPort);$ready=$true } catch {} finally { $client.Dispose() }
         if (!$ready) { Start-Sleep -Milliseconds 200 }
     } while (!$ready -and [DateTime]::UtcNow -lt $until)
+    $serverProcess.Refresh()
+    $result.loopback_server.ready=$ready
+    $result.loopback_server.exited=$serverProcess.HasExited
+    if ($serverProcess.HasExited) { $result.loopback_server.exit_code=$serverProcess.ExitCode }
+    try {
+        $errorStream=[IO.File]::Open((Join-Path $stage 'gui-server.stderr'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+        $errorReader=[IO.StreamReader]::new($errorStream)
+        try { $errorChars=[char[]]::new(4096);$errorCount=$errorReader.Read($errorChars,0,4096);$serverError=[string]::new($errorChars,0,$errorCount) } finally { $errorReader.Dispose() }
+        $result.loopback_server.error_category=if ($serverError -match 'invalid character') {'invalid_json_character'} elseif ($serverError -match 'address already in use|Only one usage') {'listen_address_in_use'} elseif ($serverError.Length) {'other_native_error'} else {'none'}
+    } catch { $result.loopback_server.error_category='diagnostic_unavailable' }
     Check ($ready -and !$serverProcess.HasExited) 'Exact original loopback fixture server not ready'
     & python3 $helper gui-seed $fixtureProfile --port $serverPort
     Check ($LASTEXITCODE -eq 0) 'Normal SOCKS GUI seed failed'
