@@ -1,12 +1,14 @@
 """Synthetic old-profile fixture using stdlib SQLite; never discovers user data."""
 import argparse
 import json
+import os
 import pathlib
 import sqlite3
 
 p = argparse.ArgumentParser()
-p.add_argument('mode', choices=['prepare', 'ready', 'seed', 'verify', 'generated'])
+p.add_argument('mode', choices=['prepare', 'ready', 'seed', 'verify', 'generated', 'tun-seed'])
 p.add_argument('profile', type=pathlib.Path)
+p.add_argument('--port', type=int)
 a = p.parse_args()
 configs = a.profile / 'guiConfigs'
 db = configs / 'guiNDB.db'
@@ -27,6 +29,41 @@ try:
     if not columns:
         raise SystemExit(2)
     if a.mode == 'ready':
+        raise SystemExit(0)
+    if a.mode == 'tun-seed':
+        assert os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_OS') == 'Windows'
+        assert a.port is not None and 1024 < a.port < 65535
+        assert con.execute('SELECT COUNT(*) FROM SubItem').fetchone()[0] == 0
+        assert con.execute('SELECT IndexId FROM ProfileItem').fetchall() in ([], [('ci-custom-freedom',)])
+        con.execute('DELETE FROM ProfileItem')  # Pristine disposable CI fixture only, checked by caller.
+        source = configs / 'ci-freedom.json'
+        assert not source.is_symlink()
+        source.write_text(json.dumps({'log': {'loglevel': 'none'}, 'inbounds': [
+            {'tag': 'ci-local-socks', 'listen': '127.0.0.1', 'port': a.port, 'protocol': 'socks',
+             'settings': {'auth': 'noauth', 'udp': True}}],
+            'outbounds': [{'tag': 'direct', 'protocol': 'freedom', 'settings': {}}]}), encoding='utf-8')
+        values = {row[1]: (0 if any(t in row[2].upper() for t in ['INT', 'REAL', 'FLOAT', 'NUMERIC']) else '') for row in columns}
+        values.update(IndexId='ci-custom-freedom', ConfigType=2, CoreType=2, ConfigVersion=4,
+                      Subid='', IsSub=0, Remarks='Synthetic local freedom TUN', Address=str(source),
+                      PreSocksPort=a.port, DisplayLog=0, ProtoExtra='{}', TransportExtra='{}')
+        actual = [row[1] for row in columns]
+        quoted = ','.join('"' + name.replace('"', '""') + '"' for name in actual)
+        con.execute(f'INSERT INTO ProfileItem ({quoted}) VALUES ({",".join("?" for _ in actual)})', [values[name] for name in actual])
+        routing = {row[1]: (0 if 'INT' in row[2].upper() else '') for row in con.execute('PRAGMA table_info(RoutingItem)')}
+        routing.update(Id='ci-full-tun', Remarks='Synthetic full TUN', Enabled=1, RuleNum=1,
+                       RuleSet=json.dumps([{'port': '0-65535', 'outboundTag': 'proxy', 'enabled': True}]))
+        names = list(routing)
+        con.execute(f'INSERT OR REPLACE INTO RoutingItem ({",".join(chr(34)+n+chr(34) for n in names)}) VALUES ({",".join("?" for _ in names)})', [routing[n] for n in names])
+        con.commit()
+        config_path = configs / 'guiNConfig.json'
+        config = json.loads(config_path.read_text(encoding='utf-8-sig'))
+        config['IndexId'] = 'ci-custom-freedom'
+        config.setdefault('TunModeItem', {}).update(EnableTun=True, EnableLegacyProtect=True, AutoRoute=True, StrictRoute=True)
+        config.setdefault('SystemProxyItem', {})['SysProxyType'] = 2
+        config.setdefault('RoutingBasicItem', {}).update(RoutingIndexId='ci-full-tun', DomainStrategy='AsIs')
+        config.setdefault('SimpleDNSItem', {}).update(DirectDNS='1.1.1.1', RemoteDNS='1.1.1.1', BootstrapDNS='1.1.1.1', FakeIP=False)
+        config_path.write_text(json.dumps(config), encoding='utf-8')
+        (configs / 'ter-settings.txt').write_text('auto_update=0\nall_traffic=1\nconnect_after_elevation=0\nkill_switch=0\nprotocol=tcp\n', encoding='utf-8')
         raise SystemExit(0)
     if a.mode == 'seed':
         assert con.execute('SELECT COUNT(*) FROM ProfileItem').fetchone()[0] == 0

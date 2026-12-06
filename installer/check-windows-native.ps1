@@ -1,6 +1,7 @@
 # Actual NSIS lifecycle, synthetic data on an ephemeral GitHub-hosted runner only.
 param([Parameter(Mandatory=$true)][string]$Setup,
-      [Parameter(Mandatory=$true)][string]$PayloadZip)
+      [Parameter(Mandatory=$true)][string]$PayloadZip,
+      [string]$ExpectedVersion=(Get-Content -Raw (Join-Path $PSScriptRoot '..\VERSION')).Trim())
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or
     $PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSEdition -ne 'Desktop') {
@@ -70,7 +71,7 @@ function Registry-Snapshot {
 }
 function Registration-Intact {
     $r = Get-ItemProperty -LiteralPath $registry
-    Check ($r.DisplayName -eq 'TER' -and $r.DisplayVersion -eq '0.7.0' -and $r.Publisher -eq 'TeRMiTuS') 'Apps metadata mismatch'
+    Check ($r.DisplayName -eq 'TER' -and $r.DisplayVersion -eq $ExpectedVersion -and $r.Publisher -eq 'TeRMiTuS') 'Apps metadata mismatch'
     Check ($r.InstallLocation -eq $program -and $r.DisplayIcon -eq "$program\TER.exe") 'Apps paths mismatch'
     Check ($r.UninstallString -eq ('"' + $external + '"') -and $r.NoModify -eq 1 -and $r.NoRepair -eq 1) 'Uninstall registration mismatch'
     Check (Test-Path -LiteralPath $external) 'Missing external uninstaller'

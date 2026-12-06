@@ -10,6 +10,14 @@ on:
         description: Reviewed setup SHA256
         required: true
         type: string
+      payload_url:
+        description: Exact reviewed payload ZIP HTTPS URL on termitus.online
+        required: true
+        type: string
+      payload_sha256:
+        description: Exact reviewed payload ZIP SHA256
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -25,18 +33,23 @@ jobs:
         env:
           SETUP_URL: ${{ inputs.setup_url }}
           SETUP_SHA: ${{ inputs.setup_sha256 }}
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA: ${{ inputs.payload_sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
           $uri = [Uri]$env:SETUP_URL
-          if ($uri.Scheme -cne 'https' -or $uri.Host -cne 'termitus.online' -or !$uri.IsDefaultPort -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -notmatch '^/app/review/TER-0\.7\.0-setup-x64-[a-zA-Z0-9-]+\.exe$') { throw 'Unapproved setup URL' }
+          if ($uri.Scheme -cne 'https' -or $uri.Host -cne 'termitus.online' -or !$uri.IsDefaultPort -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -notmatch '^/app/review/TER-[0-9]+\.[0-9]+\.[0-9]+-setup-x64-[a-zA-Z0-9-]+\.exe$') { throw 'Unapproved setup URL' }
           if ($env:SETUP_SHA -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid setup hash' }
           $base = Join-Path $env:RUNNER_TEMP 'ter-native-artifacts'
           New-Item -ItemType Directory -Path $base | Out-Null
           Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri $uri -OutFile "$base\setup.exe"
           if ((Get-FileHash "$base\setup.exe").Hash -ne $env:SETUP_SHA) { throw 'Setup hash mismatch' }
-          Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri 'https://termitus.online/app/review/TER-0.7.0-win-x64.zip' -OutFile "$base\payload.zip"
-          if ((Get-FileHash "$base\payload.zip").Hash -ne '327a655ac5c66f5210b2e5fc91ecb9c99c7ad5d69c286ba4e9b7e0d9fd36174f') { throw 'Payload hash mismatch' }
+          $payload = [Uri]$env:PAYLOAD_URL
+          if ($payload.Scheme -cne 'https' -or $payload.Host -cne 'termitus.online' -or !$payload.IsDefaultPort -or $payload.UserInfo -or $payload.Query -or $payload.Fragment -or $payload.AbsolutePath -notmatch '^/app/review/TER-[0-9]+\.[0-9]+\.[0-9]+-win-x64(?:-[a-zA-Z0-9-]+)?\.zip$') { throw 'Unapproved payload URL' }
+          if ($env:PAYLOAD_SHA -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid payload hash' }
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri $payload -OutFile "$base\payload.zip"
+          if ((Get-FileHash "$base\payload.zip").Hash -ne $env:PAYLOAD_SHA) { throw 'Payload hash mismatch' }
       - name: Native Windows PowerShell 5.1 actual setup lifecycle
         shell: powershell
         run: |
@@ -57,11 +70,13 @@ jobs:
         env:
           SETUP_URL: ${{ inputs.setup_url }}
           SETUP_SHA: ${{ inputs.setup_sha256 }}
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA: ${{ inputs.payload_sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
           $uri = [Uri]$env:SETUP_URL
-          if ($uri.Scheme -cne 'https' -or $uri.Host -cne 'termitus.online' -or !$uri.IsDefaultPort -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -notmatch '^/app/review/TER-0\.7\.0-setup-x64-[a-zA-Z0-9-]+\.exe$') { throw 'Unapproved setup URL' }
+          if ($uri.Scheme -cne 'https' -or $uri.Host -cne 'termitus.online' -or !$uri.IsDefaultPort -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -notmatch '^/app/review/TER-[0-9]+\.[0-9]+\.[0-9]+-setup-x64-[a-zA-Z0-9-]+\.exe$') { throw 'Unapproved setup URL' }
           if ($env:SETUP_SHA -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid setup hash' }
           $base = Join-Path $env:RUNNER_TEMP 'ter-old-profile-artifacts'
           New-Item -ItemType Directory -Path $base | Out-Null
@@ -74,3 +89,38 @@ jobs:
         run: |
           & ./installer/check-windows-old-profile.ps1 -Setup "$env:RUNNER_TEMP\ter-old-profile-artifacts\setup.exe" -OldZip "$env:RUNNER_TEMP\ter-old-profile-artifacts\old.zip"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  protected-tun-path:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch exact released negative control and reviewed payload
+        shell: powershell
+        env:
+          PAYLOAD_URL: ${{ inputs.payload_url }}
+          PAYLOAD_SHA: ${{ inputs.payload_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $payload = [Uri]$env:PAYLOAD_URL
+          if ($payload.Scheme -cne 'https' -or $payload.Host -cne 'termitus.online' -or !$payload.IsDefaultPort -or $payload.UserInfo -or $payload.Query -or $payload.Fragment -or $payload.AbsolutePath -notmatch '^/app/review/TER-[0-9]+\.[0-9]+\.[0-9]+-win-x64(?:-[a-zA-Z0-9-]+)?\.zip$') { throw 'Unapproved payload URL' }
+          if ($env:PAYLOAD_SHA -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid payload hash' }
+          $base = Join-Path $env:RUNNER_TEMP 'ter-tun-inputs'
+          New-Item -ItemType Directory -Path $base | Out-Null
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri $payload -OutFile "$base\fixed.zip"
+          if ((Get-FileHash "$base\fixed.zip").Hash -ne $env:PAYLOAD_SHA) { throw 'Payload hash mismatch' }
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri 'https://termitus.online/app/TER-0.7.0-win-x64.zip' -OutFile "$base\old.zip"
+          if ((Get-FileHash "$base\old.zip").Hash -ne '327a655ac5c66f5210b2e5fc91ecb9c99c7ad5d69c286ba4e9b7e0d9fd36174f') { throw 'Released baseline hash mismatch' }
+      - name: Actual protected Xray and generated sing-box TUN causal control
+        shell: powershell
+        run: |
+          & ./installer/check-windows-tun-path.ps1 -OldZip "$env:RUNNER_TEMP\ter-tun-inputs\old.zip" -PayloadZip "$env:RUNNER_TEMP\ter-tun-inputs\fixed.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Print scoped receipt even on a failed native gate
+        if: always()
+        shell: powershell
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'ter-tun-causal-result.json'
+          if (Test-Path -LiteralPath $path) { Get-Content -Raw -LiteralPath $path }

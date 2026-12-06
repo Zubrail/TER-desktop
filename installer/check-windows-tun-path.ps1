@@ -1,0 +1,199 @@
+﻿# Disposable hosted-runner causal check; normal Release app, no product test hooks/account/remote credentials.
+param([Parameter(Mandatory=$true)][string]$OldZip,
+      [Parameter(Mandatory=$true)][string]$PayloadZip)
+$ErrorActionPreference = 'Stop'
+function Check([bool]$ok, [string]$message) { if (!$ok) { throw $message } }
+Check ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_OS -eq 'Windows') 'Requires disposable hosted Windows runner'
+Check (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'Requires runner administrator; does not test UAC'
+$fixtureProfile = Join-Path $env:LOCALAPPDATA 'TeRMiTuS'
+$protected = Join-Path $env:ProgramData 'TeRMiTuS\core'
+$work = Join-Path $protected 'work'
+$helper = Join-Path $PSScriptRoot 'check-windows-old-profile.py'
+$stage = Join-Path $env:RUNNER_TEMP 'ter-tun-causal'
+$result = [ordered]@{scope='owned synthetic custom SOCKS freedom -> actual protected Xray public egress; not GUI Connect/Disconnect';phases=@();ordinary_disconnect='NOT_TESTED'}
+$app = $null
+$owned = @()
+$adapterIds = @()
+$ownsFixtureScope = $false
+$publicIp = $null
+$proxyPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+$proxyBefore = Get-ItemProperty $proxyPath | Select-Object ProxyEnable,ProxyServer,ProxyOverride,AutoConfigURL
+$dnsBefore = @(Get-DnsClientServerAddress | Where-Object ServerAddresses | ForEach-Object {"$($_.InterfaceIndex)|$($_.AddressFamily)|$($_.ServerAddresses -join ',')"} | Sort-Object)
+$md5 = [Security.Cryptography.MD5]::Create()
+try { $deviceGuid = [Guid]::new($md5.ComputeHash([Text.Encoding]::UTF8.GetBytes('wintunsingbox_tun'))) } finally { $md5.Dispose() }
+$deviceId = "SWD\Wintun\{$deviceGuid}"
+
+function Http-Probe {
+    $curlArgs=@('--noproxy','*','--silent','--connect-timeout','3','--max-time','6','--output','NUL','--write-out','%{http_code}|%{ssl_verify_result}')
+    if ($script:publicIp) { $curlArgs+=@('--resolve',('www.gstatic.com:443:'+$script:publicIp)) }
+    $values = & curl.exe @curlArgs 'https://www.gstatic.com/generate_204'
+    return [pscustomobject]@{exit=$LASTEXITCODE;result=($values -join '')}
+}
+function Dns-Probe([string]$server='') {
+    $job = Start-Job -ArgumentList $server -ScriptBlock {
+        param($server)
+        try {
+            $dnsArgs = @{Name='www.wikipedia.org';DnsOnly=$true;NoHostsFile=$true;ErrorAction='Stop'}
+            if ($server) { $dnsArgs.Server=$server }
+            $rows = Resolve-DnsName @dnsArgs
+            return @($rows | Where-Object IPAddress).Count -gt 0
+        } catch { return $false }
+    }
+    try { if (!(Wait-Job $job -Timeout 7)) { return $false }; return @(Receive-Job $job)[-1] -eq $true }
+    finally { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force }
+}
+function Stop-Fixture {
+    if (!$script:ownsFixtureScope) { return }
+    if ($script:app) {
+        $script:app.Refresh()
+        if (!$script:app.HasExited) { & taskkill.exe /PID $script:app.Id /T /F | Out-Null; $null=$script:app.WaitForExit(10000) }
+    }
+    foreach ($record in $script:owned) {
+        $p = Get-Process -Id $record.pid -ErrorAction SilentlyContinue
+        if ($p) {
+            Check ($p.Path -eq $record.path -and $p.StartTime.ToUniversalTime().Ticks -eq $record.ticks) 'Owned core PID identity changed'
+            Stop-Process -Id $p.Id -Force
+            Check ($p.WaitForExit(10000)) 'Owned core did not exit'
+        }
+    }
+    # Same exact Wintun device removal used by WindowsUtils.RemoveTunDevice.
+    # Baseline explicitly forbids this device before the fixture creates it.
+    if (Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue) {
+        & "$env:SystemRoot\System32\pnputil.exe" /remove-device $deviceId | Out-Null
+        Check ($LASTEXITCODE -eq 0) 'Own fixture Wintun device cleanup failed'
+    }
+    $until=[DateTime]::UtcNow.AddSeconds(6)
+    while ((Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 250 }
+    Check (!(Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue)) 'Own TUN adapter remains'
+    foreach ($id in $script:adapterIds) { Check (!(Get-NetRoute -InterfaceIndex $id -ErrorAction SilentlyContinue)) 'Own TUN routes remain' }
+    $script:app=$null; $script:owned=@(); $script:adapterIds=@()
+}
+function Start-App([string]$exe) {
+    $script:app = Start-Process -FilePath $exe -WorkingDirectory ([IO.Path]::GetDirectoryName($exe)) -PassThru
+}
+function Read-DirectPaths($node) {
+    $found=@()
+    if ($node.outbound -eq 'direct') { $found += @($node.process_path) }
+    foreach ($child in @($node.rules)) { if ($null -ne $child) { $found += Read-DirectPaths $child } }
+    return $found
+}
+function Invoke-OrdinaryDisconnect {
+    $app.Refresh()
+    if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return [pscustomobject]@{state='manual_pending';reason='no_main_window'} }
+    $job=Start-Job -ArgumentList $app.MainWindowHandle.ToInt64(),$app.Id -ScriptBlock {
+        param($handle,$pidExpected)
+        $didInvoke=$false
+        try {
+            Add-Type -AssemblyName UIAutomationClient
+            Add-Type -AssemblyName UIAutomationTypes
+            $window=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]::new($handle))
+            if ($window.Current.ProcessId -ne $pidExpected) { return @{state='manual_pending';reason='window_identity_changed'} }
+            $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+            $buttons=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
+            $buttonsFound=@($buttons | Where-Object { $_.Current.Name -in @('Turn protection on or off','Включить или выключить защиту') -and $_.Current.HelpText -in @('Connected','Подключено') -and $_.Current.IsEnabled -and !$_.Current.IsOffscreen })
+            if ($buttonsFound.Count -ne 1) { return @{state='manual_pending';reason='no_unique_connected_button'} }
+            $pattern=$null
+            if (!$buttonsFound[0].TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)) { return @{state='manual_pending';reason='invoke_pattern_unavailable'} }
+            $didInvoke=$true
+            $pattern.Invoke()
+            return @{state='invoked';reason='existing_connected_button'}
+        } catch { if ($didInvoke) { return @{state='invoke_uncertain';reason='uia_invoke_exception'} };return @{state='manual_pending';reason='uia_unavailable'} }
+    }
+    try { if (!(Wait-Job $job -Timeout 8)) { return [pscustomobject]@{state='manual_pending';reason='uia_timeout'} };return @(Receive-Job $job)[-1] }
+    finally { Stop-Job $job -ErrorAction SilentlyContinue;Remove-Job $job -Force }
+}
+try {
+    foreach ($p in @($fixtureProfile,$protected,$stage)) { Check (!(Test-Path -LiteralPath $p)) 'Runner is not pristine; refusing existing TER state' }
+    Check (!(Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue)) 'Existing TUN adapter is not owned by fixture'
+    Check (!(Test-Path -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$deviceId")) 'Existing Wintun device is not owned by fixture'
+    Check ((Get-FileHash $OldZip).Hash -eq '327a655ac5c66f5210b2e5fc91ecb9c99c7ad5d69c286ba4e9b7e0d9fd36174f') 'Released0.7 baseline ZIP mismatch'
+    $ownsFixtureScope=$true
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    Expand-Archive $OldZip (Join-Path $stage 'old')
+    Expand-Archive $PayloadZip (Join-Path $stage 'fixed')
+    & python3 $helper prepare $fixtureProfile; Check ($LASTEXITCODE -eq 0) 'Fixture preparation failed'
+    Start-App (Join-Path $stage 'old\TER\TER.exe')
+    $until=[DateTime]::UtcNow.AddSeconds(35)
+    do {
+        & python3 $helper ready $fixtureProfile
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $until)
+    Check ($LASTEXITCODE -eq 0) 'Ordinary Release schema startup timed out'
+    Stop-Fixture
+    $publicIp=@(Resolve-DnsName -Name 'www.gstatic.com' -Type A -DnsOnly -NoHostsFile | Where-Object IPAddress)[0].IPAddress
+    Check (![string]::IsNullOrWhiteSpace($publicIp)) 'Public control address resolution failed'
+    $direct=Http-Probe
+    Check ($direct.exit -eq 0 -and $direct.result -eq '204|0') 'Pre-TUN direct HTTPS control failed'
+    $result.direct_before=$direct
+    foreach ($phase in @('old','fixed')) {
+        $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$listener.Start()
+        $port=([Net.IPEndPoint]$listener.LocalEndpoint).Port;$listener.Stop()
+        & python3 $helper tun-seed $fixtureProfile --port $port
+        Check ($LASTEXITCODE -eq 0) 'Synthetic custom freedom seed failed'
+        $pre=Join-Path $work 'configPre.json'
+        if (Test-Path $pre) { Remove-Item -LiteralPath $pre }
+        $exe=Join-Path $stage "$phase\TER\TER.exe"
+        Start-App $exe
+        $until=[DateTime]::UtcNow.AddSeconds(25)
+        do {
+            $app.Refresh();Check (!$app.HasExited) 'Exact Release exited during TUN startup'
+            $cores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
+            $owned=@($cores | ForEach-Object { $p=Get-Process -Id $_.ProcessId; [pscustomobject]@{pid=$p.Id;path=$p.Path;ticks=$p.StartTime.ToUniversalTime().Ticks} })
+            $tun=Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue
+            if ($cores.Count -eq 2 -and $tun -and (Test-Path $pre)) { break }
+            Start-Sleep -Milliseconds 300
+        } while ([DateTime]::UtcNow -lt $until)
+        Check ($cores.Count -eq 2 -and $tun -and (Test-Path $pre)) 'Actual protected cores/TUN/config not ready'
+        $adapterIds=@($tun.ifIndex)
+        $routes=@(Get-NetRoute -InterfaceIndex $tun.ifIndex | Select-Object DestinationPrefix,InterfaceIndex)
+        $prefixes=@($routes | ForEach-Object DestinationPrefix)
+        Check (($prefixes -contains '0.0.0.0/0') -or (($prefixes -contains '0.0.0.0/1') -and ($prefixes -contains '128.0.0.0/1'))) 'No observed TUN default capture routes'
+        $selectedRoute=@(Find-NetRoute -RemoteIPAddress $publicIp | Where-Object DestinationPrefix | Select-Object DestinationPrefix,InterfaceIndex)
+        Check (@($selectedRoute | Where-Object InterfaceIndex -eq $tun.ifIndex).Count -gt 0) 'Public HTTPS target route does not traverse TUN'
+        $cfg=Get-Content -Raw -LiteralPath $pre | ConvertFrom-Json
+        $preProcess=@($cores | Where-Object { $_.ExecutablePath -eq (Join-Path $protected 'sing-box.exe') })
+        Check ($preProcess.Count -eq 1 -and $preProcess[0].CommandLine -match 'configPre[.]json') 'Running TUN process does not reference expected config'
+        $paths=@(Read-DirectPaths $cfg.route)
+        $xray=Join-Path $protected 'xray.exe'
+        $hasProtected=$paths -contains $xray
+        Check (@($paths | Where-Object { $_ -ne $xray -and $_ -like '*\xray.exe' }).Count -gt 0) 'Original core path bypass is missing'
+        Check (($phase -eq 'fixed') -eq $hasProtected) 'Old/fixed actual protected image bypass control did not differ'
+        foreach ($name in @('xray.exe','sing-box.exe')) {
+            $source=@(Get-ChildItem (Join-Path $stage "$phase\TER") -Recurse -File -Filter $name)
+            Check ($source.Count -eq 1) 'Ambiguous packaged core'
+            Check ((Get-FileHash $source[0].FullName).Hash -eq (Get-FileHash (Join-Path $protected $name)).Hash) 'Actual protected core bytes differ from reviewed ZIP'
+        }
+        $https=Http-Probe
+        $dnsDefault=if ($phase -eq 'fixed') { Dns-Probe } else { $null }
+        $dns=@(Get-DnsClientServerAddress -InterfaceIndex $tun.ifIndex | ForEach-Object ServerAddresses)
+        $dnsExplicit=if ($phase -eq 'fixed' -and $dns.Count) { Dns-Probe $dns[0] } else { $null }
+        $result.phases += [ordered]@{phase=$phase;protected_bypass=$hasProtected;core_image_hashes_match=$true;tun_up=($tun.Status -eq 'Up');capture_routes=$routes;https_selected_route=$selectedRoute;https=$https;os_dns_default=$dnsDefault;tun_dns_server_count=$dns.Count;os_dns_via_configured_tun_server=$dnsExplicit}
+        if ($phase -eq 'fixed' -and $https.exit -eq 0 -and $https.result -eq '204|0' -and $dnsDefault -and $dnsExplicit) {
+            $disconnect=Invoke-OrdinaryDisconnect
+            $result.ordinary_disconnect=[ordered]@{state=[string]$disconnect.state;reason=[string]$disconnect.reason;verified=$false}
+            Check ($disconnect.state -ne 'invoke_uncertain') 'Ordinary Disconnect invocation result is uncertain'
+            if ($disconnect.state -eq 'invoked') {
+                $until=[DateTime]::UtcNow.AddSeconds(12)
+                do { $remaining=@($owned | Where-Object { Get-Process -Id $_.pid -ErrorAction SilentlyContinue });if (!$remaining.Count) { break };Start-Sleep -Milliseconds 250 } while ([DateTime]::UtcNow -lt $until)
+                Check (!$remaining.Count) 'Invoked ordinary Disconnect did not stop owned cores'
+                $offHttp=Http-Probe
+                Check ($offHttp.exit -eq 0 -and $offHttp.result -eq '204|0' -and (Dns-Probe)) 'Ordinary Disconnect did not restore direct HTTPS/OS DNS'
+                $result.ordinary_disconnect.verified=$true
+            }
+        }
+        Stop-Fixture
+        $after=Http-Probe;Check ($after.exit -eq 0 -and $after.result -eq '204|0') 'Post-TUN direct control failed'
+        if ($phase -eq 'old') { Check (!($https.exit -eq 0 -and $https.result -eq '204|0')) 'Old negative control passed; causal repair not established' }
+        else { Check ($https.exit -eq 0 -and $https.result -eq '204|0' -and $dnsDefault -and $dnsExplicit) 'Fixed TUN HTTPS/OS DNS acceptance failed' }
+    }
+} finally {
+    try {
+        Stop-Fixture
+        $proxyAfter=Get-ItemProperty $proxyPath | Select-Object ProxyEnable,ProxyServer,ProxyOverride,AutoConfigURL
+        Check ((ConvertTo-Json $proxyBefore -Compress) -eq (ConvertTo-Json $proxyAfter -Compress)) 'Fixture changed system proxy'
+        $dnsAfter=@(Get-DnsClientServerAddress | Where-Object ServerAddresses | ForEach-Object {"$($_.InterfaceIndex)|$($_.AddressFamily)|$($_.ServerAddresses -join ',')"} | Sort-Object)
+        Check (($dnsBefore -join ';') -eq ($dnsAfter -join ';')) 'Fixture left DNS settings changed'
+        $result.cleanup_verified=$true
+    } finally { $result | ConvertTo-Json -Depth 9 | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'ter-tun-causal-result.json') }
+}
