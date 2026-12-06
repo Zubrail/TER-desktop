@@ -2,6 +2,11 @@ name: Windows installer acceptance
 on:
   workflow_dispatch:
     inputs:
+      tun_only:
+        description: Run only immutable payload TUN and GUI acceptance; prior installer/profile receipt required
+        required: false
+        type: boolean
+        default: false
       setup_url:
         description: Reviewed corrected setup HTTPS URL on termitus.online
         required: true
@@ -22,6 +27,7 @@ permissions:
   contents: read
 jobs:
   native-installer:
+    if: ${{ !inputs.tun_only }}
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
@@ -59,6 +65,7 @@ jobs:
         shell: powershell
         run: python3 -m unittest discover -s installer -p 'test_*.py' -v
   old-public-profile:
+    if: ${{ !inputs.tun_only }}
     runs-on: windows-2022
     timeout-minutes: 15
     steps:

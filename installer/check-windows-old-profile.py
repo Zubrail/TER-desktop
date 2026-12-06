@@ -6,7 +6,7 @@ import pathlib
 import sqlite3
 
 p = argparse.ArgumentParser()
-p.add_argument('mode', choices=['prepare', 'ready', 'seed', 'verify', 'generated', 'tun-seed'])
+p.add_argument('mode', choices=['prepare', 'ready', 'seed', 'verify', 'generated', 'tun-seed', 'gui-seed'])
 p.add_argument('profile', type=pathlib.Path)
 p.add_argument('--port', type=int)
 a = p.parse_args()
@@ -30,11 +30,11 @@ try:
         raise SystemExit(2)
     if a.mode == 'ready':
         raise SystemExit(0)
-    if a.mode == 'tun-seed':
+    if a.mode in ('tun-seed', 'gui-seed'):
         assert os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_OS') == 'Windows'
         assert a.port is not None and 1024 < a.port < 65535
         assert con.execute('SELECT COUNT(*) FROM SubItem').fetchone()[0] == 0
-        assert con.execute('SELECT IndexId FROM ProfileItem').fetchall() in ([], [('ci-custom-freedom',)])
+        assert con.execute('SELECT IndexId FROM ProfileItem').fetchall() in ([], [('ci-custom-freedom',)], [('ci-gui-socks',)])
         con.execute('DELETE FROM ProfileItem')  # Pristine disposable CI fixture only, checked by caller.
         source = configs / 'ci-freedom.json'
         assert not source.is_symlink()
@@ -46,6 +46,8 @@ try:
         values.update(IndexId='ci-custom-freedom', ConfigType=2, CoreType=2, ConfigVersion=4,
                       Subid='', IsSub=0, Remarks='Synthetic local freedom TUN', Address=str(source),
                       PreSocksPort=a.port, DisplayLog=0, ProtoExtra='{}', TransportExtra='{}')
+        if a.mode == 'gui-seed':
+            values.update(IndexId='ci-gui-socks', ConfigType=4, Address='127.0.0.1', Port=a.port, PreSocksPort=0, Remarks='Synthetic GUI SOCKS')
         actual = [row[1] for row in columns]
         quoted = ','.join('"' + name.replace('"', '""') + '"' for name in actual)
         con.execute(f'INSERT INTO ProfileItem ({quoted}) VALUES ({",".join("?" for _ in actual)})', [values[name] for name in actual])
@@ -57,8 +59,8 @@ try:
         con.commit()
         config_path = configs / 'guiNConfig.json'
         config = json.loads(config_path.read_text(encoding='utf-8-sig'))
-        config['IndexId'] = 'ci-custom-freedom'
-        config.setdefault('TunModeItem', {}).update(EnableTun=True, EnableLegacyProtect=True, AutoRoute=True, StrictRoute=True)
+        config['IndexId'] = 'ci-gui-socks' if a.mode == 'gui-seed' else 'ci-custom-freedom'
+        config.setdefault('TunModeItem', {}).update(EnableTun=a.mode != 'gui-seed', EnableLegacyProtect=True, AutoRoute=True, StrictRoute=True)
         config.setdefault('SystemProxyItem', {})['SysProxyType'] = 2
         config.setdefault('RoutingBasicItem', {}).update(RoutingIndexId='ci-full-tun', DomainStrategy='AsIs')
         config.setdefault('SimpleDNSItem', {}).update(DirectDNS='1.1.1.1', RemoteDNS='https://1.1.1.1/dns-query', BootstrapDNS='1.1.1.1', FakeIP=False)

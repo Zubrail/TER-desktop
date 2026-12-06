@@ -15,6 +15,7 @@ $app = $null
 $owned = @()
 $adapterIds = @()
 $ownsFixtureScope = $false
+$fixtureServer=$null
 $publicIp = $null
 $proxyPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
 $proxyBefore = Get-ItemProperty $proxyPath | Select-Object ProxyEnable,ProxyServer,ProxyOverride,AutoConfigURL
@@ -84,11 +85,11 @@ function Read-DirectPaths($node) {
     foreach ($child in @($node.rules)) { if ($null -ne $child) { $found += Read-DirectPaths $child } }
     return $found
 }
-function Invoke-OrdinaryDisconnect {
+function Use-ConnectionButton([string]$expected='Connected', [bool]$invoke=$true) {
     $app.Refresh()
     if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return [pscustomobject]@{state='manual_pending';reason='no_main_window'} }
-    $job=Start-Job -ArgumentList $app.MainWindowHandle.ToInt64(),$app.Id -ScriptBlock {
-        param($handle,$pidExpected)
+    $job=Start-Job -ArgumentList $app.MainWindowHandle.ToInt64(),$app.Id,$expected,$invoke -ScriptBlock {
+        param($handle,$pidExpected,$expected,$invoke)
         $didInvoke=$false
         try {
             Add-Type -AssemblyName UIAutomationClient
@@ -97,8 +98,15 @@ function Invoke-OrdinaryDisconnect {
             if ($window.Current.ProcessId -ne $pidExpected) { return @{state='manual_pending';reason='window_identity_changed'} }
             $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
             $buttons=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
-            $buttonsFound=@($buttons | Where-Object { $_.Current.Name -in @('Turn protection on or off','Включить или выключить защиту') -and $_.Current.HelpText -in @('Connected','Подключено') -and $_.Current.IsEnabled -and !$_.Current.IsOffscreen })
-            if ($buttonsFound.Count -ne 1) { return @{state='manual_pending';reason='no_unique_connected_button'} }
+            $connectButtons=@($buttons | Where-Object { $_.Current.Name -in @('Turn protection on or off','Включить или выключить защиту') })
+            $observed=@($connectButtons | ForEach-Object {
+                $help=$_.Current.HelpText
+                @{name=$_.Current.Name;help_state=if ($help -in @('Connected','Подключено','Disconnected','Отключено','Connecting','Подключение','Disconnecting','Отключение')) {$help} else {'other'};enabled=$_.Current.IsEnabled;offscreen=$_.Current.IsOffscreen}
+            })
+            $expectedStates=if ($expected -eq 'Connected') {@('Connected','Подключено')} else {@('Disconnected','Отключено')}
+            $buttonsFound=@($connectButtons | Where-Object { $_.Current.HelpText -in $expectedStates -and $_.Current.IsEnabled -and !$_.Current.IsOffscreen })
+            if ($buttonsFound.Count -ne 1) { return @{state='manual_pending';reason='no_unique_expected_state_button';observed_connect_buttons=$observed} }
+            if (!$invoke) { return @{state='observed';reason=$expected;observed_connect_buttons=$observed} }
             $pattern=$null
             if (!$buttonsFound[0].TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$pattern)) { return @{state='manual_pending';reason='invoke_pattern_unavailable'} }
             $didInvoke=$true
@@ -184,8 +192,8 @@ try {
         $dnsMetadata=[ordered]@{final=[string]$cfg.dns.final;server_types=@($cfg.dns.servers | ForEach-Object type);server_detours=@($cfg.dns.servers | ForEach-Object detour);hijack_dns_rules=@($cfg.route.rules | Where-Object action -eq 'hijack-dns').Count}
         $result.phases += [ordered]@{dns_config_metadata=$dnsMetadata;phase=$phase;protected_bypass=$hasProtected;core_image_hashes_match=$true;tun_up=($tun.Status -eq 'Up');capture_routes=$routes;https_selected_route=$selectedRoute;https=$https;os_dns_default=$dnsDefault;tun_dns_server_count=$dns.Count;os_dns_via_configured_tun_server=$dnsExplicit}
         if ($phase -eq 'fixed' -and $https.exit -eq 0 -and $https.result -eq '204|0' -and $dnsDefault.ok -and $dnsExplicit.ok) {
-            $disconnect=Invoke-OrdinaryDisconnect
-            $result.ordinary_disconnect=[ordered]@{state=[string]$disconnect.state;reason=[string]$disconnect.reason;verified=$false}
+            $disconnect=Use-ConnectionButton 'Connected' $true
+            $result.ordinary_disconnect=[ordered]@{state=[string]$disconnect.state;reason=[string]$disconnect.reason;verified=$false;observed_connect_buttons=@($disconnect.observed_connect_buttons)}
             Check ($disconnect.state -ne 'invoke_uncertain') 'Ordinary Disconnect invocation result is uncertain'
             if ($disconnect.state -eq 'invoked') {
                 $until=[DateTime]::UtcNow.AddSeconds(12)
@@ -203,9 +211,100 @@ try {
         if ($phase -eq 'old') { Check (!($https.exit -eq 0 -and $https.result -eq '204|0')) 'Old negative control passed; causal repair not established' }
         else { Check ($https.exit -eq 0 -and $https.result -eq '204|0' -and $dnsDefault.ok -and $dnsExplicit.ok) 'Fixed TUN HTTPS/OS DNS acceptance failed' }
     }
+
+    # Separate normal profile: TestAll/ApplyChoice deliberately exclude Custom.
+    # Original packaged Xray is already an exact direct-bypass path in production config.
+    $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$listener.Start()
+    $serverPort=([Net.IPEndPoint]$listener.LocalEndpoint).Port;$listener.Stop()
+    $originalXray=@(Get-ChildItem (Join-Path $stage 'fixed\TER') -Recurse -File -Filter 'xray.exe')
+    Check ($originalXray.Count -eq 1) 'Ambiguous original fixture server core'
+    $serverConfig=Join-Path $stage 'gui-loopback-server.json'
+    @{log=@{loglevel='none'};inbounds=@(@{tag='ci-loopback-socks';listen='127.0.0.1';port=$serverPort;protocol='socks';settings=@{auth='noauth';udp=$true;ip='127.0.0.1'}});outbounds=@(@{tag='direct';protocol='freedom';settings=@{}})} | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $serverConfig
+    $serverProcess=Start-Process -FilePath $originalXray[0].FullName -ArgumentList @('run','-c',('"'+$serverConfig+'"')) -PassThru -WindowStyle Hidden
+    $fixtureServer=@{pid=$serverProcess.Id;path=$originalXray[0].FullName;ticks=$serverProcess.StartTime.ToUniversalTime().Ticks}
+    $until=[DateTime]::UtcNow.AddSeconds(5)
+    do {
+        $ready=$false;$client=[Net.Sockets.TcpClient]::new()
+        try { $client.Connect('127.0.0.1',$serverPort);$ready=$true } catch {} finally { $client.Dispose() }
+        if (!$ready) { Start-Sleep -Milliseconds 200 }
+    } while (!$ready -and [DateTime]::UtcNow -lt $until)
+    Check ($ready -and !$serverProcess.HasExited) 'Exact original loopback fixture server not ready'
+    & python3 $helper gui-seed $fixtureProfile --port $serverPort
+    Check ($LASTEXITCODE -eq 0) 'Normal SOCKS GUI seed failed'
+    Start-App (Join-Path $stage 'fixed\TER\TER.exe')
+    $gui=[ordered]@{state='manual_pending';reason='UIA_not_observed';connect_invoked=$false;disconnect_invoked=$false;verified=$false}
+    $result.normal_gui=$gui
+    $until=[DateTime]::UtcNow.AddSeconds(25)
+    do {
+        $off=Use-ConnectionButton 'Disconnected' $false
+        if ($off.state -eq 'observed') { break }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $until)
+    $gui.initial_observation=$off
+    if ($off.state -eq 'observed') {
+        $beforeCores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) } | ForEach-Object { $p=Get-Process -Id $_.ProcessId;"$($p.Id)|$($p.StartTime.ToUniversalTime().Ticks)" })
+        $on=Use-ConnectionButton 'Disconnected' $true
+        Check ($on.state -eq 'invoked') 'Observed OFF button could not be invoked; no blind retry'
+        $gui.connect_invoked=$true
+        $until=[DateTime]::UtcNow.AddSeconds(50)
+        do {
+            $cores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
+            $owned=@($cores | ForEach-Object { $p=Get-Process -Id $_.ProcessId;[pscustomobject]@{pid=$p.Id;path=$p.Path;ticks=$p.StartTime.ToUniversalTime().Ticks} })
+            $tun=Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue
+            $connected=Use-ConnectionButton 'Connected' $false
+            if ($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed') { break }
+            Start-Sleep -Milliseconds 500
+        } while ([DateTime]::UtcNow -lt $until)
+        Check ($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed') 'Invoked GUI Connect did not establish connected state/cores/TUN'
+        $adapterIds=@($tun.ifIndex)
+        Check (@($owned | Where-Object { $beforeCores -contains "$($_.pid)|$($_.ticks)" }).Count -eq 0) 'GUI Connect reused pre-connect core generation'
+        foreach ($name in @('xray.exe','sing-box.exe')) {
+            $source=@(Get-ChildItem (Join-Path $stage 'fixed\TER') -Recurse -File -Filter $name)
+            Check ((Get-FileHash $source[0].FullName).Hash -eq (Get-FileHash (Join-Path $protected $name)).Hash) 'GUI actual protected core hash mismatch'
+        }
+        $guiRoute=@(Find-NetRoute -RemoteIPAddress $publicIp | Where-Object DestinationPrefix | Select-Object DestinationPrefix,InterfaceIndex)
+        Check (@($guiRoute | Where-Object InterfaceIndex -eq $tun.ifIndex).Count -gt 0) 'GUI public HTTPS route does not traverse TUN'
+        $gui.fresh_core_generation=$true;$gui.core_image_hashes_match=$true;$gui.https_selected_route=$guiRoute
+        $gui.https=Http-Probe
+        $gui.os_dns_default=Dns-Probe
+        $guiDns=@(Get-DnsClientServerAddress -InterfaceIndex $tun.ifIndex | ForEach-Object ServerAddresses)
+        Check ($guiDns.Count -gt 0) 'GUI TUN resolver missing'
+        $gui.os_dns_tun=Dns-Probe $guiDns[0]
+        Check ($gui.https.exit -eq 0 -and $gui.https.result -eq '204|0' -and $gui.os_dns_default.ok -and $gui.os_dns_tun.ok) 'GUI Connect HTTPS/OS DNS failed'
+        $disconnect=Use-ConnectionButton 'Connected' $true
+        Check ($disconnect.state -eq 'invoked') 'Observed connected GUI button could not be invoked; no blind retry'
+        $gui.disconnect_invoked=$true
+        $until=[DateTime]::UtcNow.AddSeconds(15)
+        do {
+            $remaining=@($owned | Where-Object { Get-Process -Id $_.pid -ErrorAction SilentlyContinue })
+            $offAgain=Use-ConnectionButton 'Disconnected' $false
+            if (!$remaining.Count -and $offAgain.state -eq 'observed') { break }
+            Start-Sleep -Milliseconds 300
+        } while ([DateTime]::UtcNow -lt $until)
+        Check (!$remaining.Count -and $offAgain.state -eq 'observed') 'GUI Disconnect did not stop cores and show disconnected'
+        foreach ($id in $adapterIds) {
+            Check (!(@(Get-NetRoute -InterfaceIndex $id -ErrorAction SilentlyContinue | Where-Object DestinationPrefix -in @('0.0.0.0/0','0.0.0.0/1','128.0.0.0/1','::/0','::/1','8000::/1'))).Count) 'GUI Disconnect left capture routes'
+        }
+        $offRoute=@(Find-NetRoute -RemoteIPAddress $publicIp | Where-Object DestinationPrefix)
+        Check (!(@($offRoute | Where-Object { $adapterIds -contains $_.InterfaceIndex })).Count) 'GUI Disconnect public route still traverses TUN'
+        $offProxy=Get-ItemProperty $proxyPath | Select-Object ProxyEnable,ProxyServer,ProxyOverride,AutoConfigURL
+        Check ((ConvertTo-Json $proxyBefore -Compress) -eq (ConvertTo-Json $offProxy -Compress)) 'GUI Disconnect changed system proxy baseline'
+        $offDns=@(Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses -and $adapterIds -notcontains $_.InterfaceIndex } | ForEach-Object {"$($_.InterfaceIndex)|$($_.AddressFamily)|$($_.ServerAddresses -join ',')"} | Sort-Object)
+        Check (($dnsBefore -join ';') -eq ($offDns -join ';')) 'GUI Disconnect changed physical DNS baseline'
+        $gui.capture_routes_removed=$true;$gui.proxy_baseline_preserved=$true;$gui.physical_dns_baseline_preserved=$true
+        $gui.direct_after=Http-Probe;$gui.dns_after=Dns-Probe
+        Check ($gui.direct_after.exit -eq 0 -and $gui.direct_after.result -eq '204|0' -and $gui.dns_after.ok) 'GUI Disconnect did not restore direct HTTPS/DNS'
+        $gui.state='passed';$gui.reason='normal_GUI_ON_OFF';$gui.verified=$true
+    } else { $gui.reason=[string]$off.reason }
+
 } finally {
     try {
-        Stop-Fixture
+        try { Stop-Fixture } finally {
+        if ($fixtureServer) {
+            $p=Get-Process -Id $fixtureServer.pid -ErrorAction SilentlyContinue
+            if ($p) { Check ($p.Path -eq $fixtureServer.path -and $p.StartTime.ToUniversalTime().Ticks -eq $fixtureServer.ticks) 'Fixture server identity changed';Stop-Process -Id $p.Id -Force;Check ($p.WaitForExit(10000)) 'Fixture server did not stop' }
+        }
+        }
         $proxyAfter=Get-ItemProperty $proxyPath | Select-Object ProxyEnable,ProxyServer,ProxyOverride,AutoConfigURL
         Check ((ConvertTo-Json $proxyBefore -Compress) -eq (ConvertTo-Json $proxyAfter -Compress)) 'Fixture changed system proxy'
         $dnsAfter=@(Get-DnsClientServerAddress | Where-Object ServerAddresses | ForEach-Object {"$($_.InterfaceIndex)|$($_.AddressFamily)|$($_.ServerAddresses -join ',')"} | Sort-Object)
