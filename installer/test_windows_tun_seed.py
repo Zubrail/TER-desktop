@@ -1,4 +1,5 @@
 """Synthetic SQLite guard checks; native app/TUN/egress are a separate Windows job."""
+from contextlib import closing
 import json
 import os
 import pathlib
@@ -17,7 +18,7 @@ class TunSeedTests(unittest.TestCase):
         self.profile = pathlib.Path(self.tmp.name) / 'fixture'
         subprocess.run([sys.executable, str(HELPER), 'prepare', str(self.profile)], check=True)
         self.db = self.profile / 'guiConfigs' / 'guiNDB.db'
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con, con:
             con.execute('CREATE TABLE ProfileItem (IndexId TEXT PRIMARY KEY, ConfigType INT, CoreType INT, ConfigVersion INT, Subid TEXT, IsSub INT, Remarks TEXT, Address TEXT, PreSocksPort INT, DisplayLog INT, ProtoExtra TEXT, TransportExtra TEXT)')
             con.execute('CREATE TABLE SubItem (Id TEXT)')
             con.execute('CREATE TABLE RoutingItem (Id TEXT PRIMARY KEY, Remarks TEXT, Enabled INT, RuleNum INT, RuleSet TEXT)')
@@ -33,7 +34,7 @@ class TunSeedTests(unittest.TestCase):
     def test_exact_supported_custom_socks_freedom_shape_and_repeat(self):
         self.assertEqual(self.seed().returncode, 0)
         self.assertEqual(self.seed().returncode, 0)
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con, con:
             row = con.execute('SELECT IndexId,ConfigType,CoreType,PreSocksPort FROM ProfileItem').fetchall()
         self.assertEqual(row, [('ci-custom-freedom', 2, 2, 23456)])
         config = json.loads((self.profile / 'guiConfigs' / 'guiNConfig.json').read_text(encoding='utf-8-sig'))
@@ -46,7 +47,7 @@ class TunSeedTests(unittest.TestCase):
         self.assertEqual(core['outbounds'], [{'tag': 'direct', 'protocol': 'freedom', 'settings': {}}])
 
     def test_foreign_manual_row_is_not_deleted(self):
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con, con:
             con.execute("INSERT INTO ProfileItem (IndexId) VALUES ('not-owned-by-ci')")
         before = self.db.read_bytes()
         self.assertNotEqual(self.seed().returncode, 0)
@@ -55,7 +56,7 @@ class TunSeedTests(unittest.TestCase):
 
     def test_non_ci_invocation_cannot_seed(self):
         self.assertNotEqual(self.seed(ci=False).returncode, 0)
-        with sqlite3.connect(self.db) as con:
+        with closing(sqlite3.connect(self.db)) as con, con:
             self.assertEqual(con.execute('SELECT COUNT(*) FROM ProfileItem').fetchone()[0], 0)
 
 

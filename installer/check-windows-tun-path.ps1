@@ -30,17 +30,24 @@ function Http-Probe {
     return [pscustomobject]@{exit=$LASTEXITCODE;result=($values -join '')}
 }
 function Dns-Probe([string]$server='') {
+    $clock=[Diagnostics.Stopwatch]::StartNew()
     $job = Start-Job -ArgumentList $server -ScriptBlock {
         param($server)
         try {
             $dnsArgs = @{Name='www.wikipedia.org';DnsOnly=$true;NoHostsFile=$true;ErrorAction='Stop'}
             if ($server) { $dnsArgs.Server=$server }
             $rows = Resolve-DnsName @dnsArgs
-            return @($rows | Where-Object IPAddress).Count -gt 0
-        } catch { return $false }
+            $count=@($rows | Where-Object IPAddress).Count
+            return @{ok=($count -gt 0);category=if ($count) {'answered'} else {'no_address_answer'};answer_count=$count}
+        } catch { return @{ok=$false;category=[string]$_.CategoryInfo.Category;exception_type=$_.Exception.GetType().FullName} }
     }
-    try { if (!(Wait-Job $job -Timeout 7)) { return $false }; return @(Receive-Job $job)[-1] -eq $true }
-    finally { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force }
+    try {
+        if (!(Wait-Job $job -Timeout 7)) { return [pscustomobject]@{ok=$false;category='job_timeout';elapsed_ms=$clock.ElapsedMilliseconds} }
+        $answer=@(Receive-Job $job)[-1]
+        if (!$answer) { return [pscustomobject]@{ok=$false;category='empty_job_result';elapsed_ms=$clock.ElapsedMilliseconds} }
+        $answer.elapsed_ms=$clock.ElapsedMilliseconds
+        return [pscustomobject]$answer
+    } finally { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force }
 }
 function Stop-Fixture {
     if (!$script:ownsFixtureScope) { return }
@@ -126,6 +133,7 @@ try {
     $direct=Http-Probe
     Check ($direct.exit -eq 0 -and $direct.result -eq '204|0') 'Pre-TUN direct HTTPS control failed'
     $result.direct_before=$direct
+    $result.direct_dns_before=[ordered]@{default=(Dns-Probe);fixture_upstream=(Dns-Probe '1.1.1.1')}
     foreach ($phase in @('old','fixed')) {
         $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$listener.Start()
         $port=([Net.IPEndPoint]$listener.LocalEndpoint).Port;$listener.Stop()
@@ -168,8 +176,9 @@ try {
         $dnsDefault=if ($phase -eq 'fixed') { Dns-Probe } else { $null }
         $dns=@(Get-DnsClientServerAddress -InterfaceIndex $tun.ifIndex | ForEach-Object ServerAddresses)
         $dnsExplicit=if ($phase -eq 'fixed' -and $dns.Count) { Dns-Probe $dns[0] } else { $null }
-        $result.phases += [ordered]@{phase=$phase;protected_bypass=$hasProtected;core_image_hashes_match=$true;tun_up=($tun.Status -eq 'Up');capture_routes=$routes;https_selected_route=$selectedRoute;https=$https;os_dns_default=$dnsDefault;tun_dns_server_count=$dns.Count;os_dns_via_configured_tun_server=$dnsExplicit}
-        if ($phase -eq 'fixed' -and $https.exit -eq 0 -and $https.result -eq '204|0' -and $dnsDefault -and $dnsExplicit) {
+        $dnsMetadata=[ordered]@{final=[string]$cfg.dns.final;server_types=@($cfg.dns.servers | ForEach-Object type);server_detours=@($cfg.dns.servers | ForEach-Object detour);hijack_dns_rules=@($cfg.route.rules | Where-Object action -eq 'hijack-dns').Count}
+        $result.phases += [ordered]@{dns_config_metadata=$dnsMetadata;phase=$phase;protected_bypass=$hasProtected;core_image_hashes_match=$true;tun_up=($tun.Status -eq 'Up');capture_routes=$routes;https_selected_route=$selectedRoute;https=$https;os_dns_default=$dnsDefault;tun_dns_server_count=$dns.Count;os_dns_via_configured_tun_server=$dnsExplicit}
+        if ($phase -eq 'fixed' -and $https.exit -eq 0 -and $https.result -eq '204|0' -and $dnsDefault.ok -and $dnsExplicit.ok) {
             $disconnect=Invoke-OrdinaryDisconnect
             $result.ordinary_disconnect=[ordered]@{state=[string]$disconnect.state;reason=[string]$disconnect.reason;verified=$false}
             Check ($disconnect.state -ne 'invoke_uncertain') 'Ordinary Disconnect invocation result is uncertain'
@@ -178,14 +187,16 @@ try {
                 do { $remaining=@($owned | Where-Object { Get-Process -Id $_.pid -ErrorAction SilentlyContinue });if (!$remaining.Count) { break };Start-Sleep -Milliseconds 250 } while ([DateTime]::UtcNow -lt $until)
                 Check (!$remaining.Count) 'Invoked ordinary Disconnect did not stop owned cores'
                 $offHttp=Http-Probe
-                Check ($offHttp.exit -eq 0 -and $offHttp.result -eq '204|0' -and (Dns-Probe)) 'Ordinary Disconnect did not restore direct HTTPS/OS DNS'
+                Check ($offHttp.exit -eq 0 -and $offHttp.result -eq '204|0' -and (Dns-Probe).ok) 'Ordinary Disconnect did not restore direct HTTPS/OS DNS'
                 $result.ordinary_disconnect.verified=$true
             }
         }
         Stop-Fixture
-        $after=Http-Probe;Check ($after.exit -eq 0 -and $after.result -eq '204|0') 'Post-TUN direct control failed'
+        $after=Http-Probe
+        if ($phase -eq 'fixed') { $result.direct_dns_after=[ordered]@{default=(Dns-Probe);fixture_upstream=(Dns-Probe '1.1.1.1')} }
+        Check ($after.exit -eq 0 -and $after.result -eq '204|0') 'Post-TUN direct control failed'
         if ($phase -eq 'old') { Check (!($https.exit -eq 0 -and $https.result -eq '204|0')) 'Old negative control passed; causal repair not established' }
-        else { Check ($https.exit -eq 0 -and $https.result -eq '204|0' -and $dnsDefault -and $dnsExplicit) 'Fixed TUN HTTPS/OS DNS acceptance failed' }
+        else { Check ($https.exit -eq 0 -and $https.result -eq '204|0' -and $dnsDefault.ok -and $dnsExplicit.ok) 'Fixed TUN HTTPS/OS DNS acceptance failed' }
     }
 } finally {
     try {
