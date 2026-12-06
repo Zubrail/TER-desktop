@@ -57,13 +57,23 @@ function Http-Probe {
 }
 function Head-Probe([string]$target,[int]$socksPort=0) {
     Check ($target -in @('google','gstatic')) 'Unknown fixed health-control target'
-    $curlArgs=@('--silent','--head','--connect-timeout','3','--max-time','6','--output','NUL','--write-out','%{http_code}|%{ssl_verify_result}')
+    $errorFile=Join-Path $script:stage ('head-'+[Guid]::NewGuid().ToString('N')+'.stderr')
+    $curlArgs=@('--silent','--show-error','--stderr',$errorFile,'--head','--connect-timeout','3','--max-time','6','--output','NUL','--write-out','%{http_code}|%{ssl_verify_result}')
     if ($socksPort -gt 0) {
         Check ($socksPort -le 65535) 'Invalid owned SOCKS port'
         $curlArgs+=@('--socks5-hostname',('127.0.0.1:'+$socksPort),'--noproxy','localhost,127.0.0.1')
     } else { $curlArgs+=@('--noproxy','*') }
     $values=& curl.exe @curlArgs ('https://www.'+$target+'.com/generate_204')
-    return [pscustomobject]@{exit=$LASTEXITCODE;result=($values -join '')}
+    $exit=$LASTEXITCODE
+    $errorText=''
+    if (Test-Path -LiteralPath $errorFile) {
+        $reader=[IO.StreamReader]::new($errorFile)
+        try { $chars=[char[]]::new(4096);$count=$reader.Read($chars,0,4096);$errorText=[string]::new($chars,0,$count) } finally { $reader.Dispose();Remove-Item -LiteralPath $errorFile }
+    }
+    $category=if ($exit -eq 0) {'none'} elseif ($errorText -match 'authentication') {'socks_auth_failed'} elseif ($errorText -match 'SOCKS5.*connection|SOCKS5.*connect') {'socks_reply_failed'} elseif ($errorText -match 'proxy.*closed|proxy.*close') {'proxy_closed'} elseif ($errorText -match 'Could not resolve') {'dns_resolution'} elseif ($errorText -match 'Failed to connect') {'tcp_connect_failed'} elseif ($exit -eq 28) {'timeout'} elseif ($errorText -match 'certificate') {'tls_certificate'} else {'other'}
+    $reply=$null
+    if ($category -eq 'socks_reply_failed' -and $errorText -match '\(([0-8])\)') { $reply=[int]$Matches[1] }
+    return [pscustomobject]@{exit=$exit;result=($values -join '');category=$category;socks_reply_code=$reply}
 }
 function Head-Ok($probe) { return $probe.exit -eq 0 -and $probe.result -match '^2[0-9][0-9]\|0$' }
 function Dns-Probe([string]$server='') {
@@ -304,8 +314,14 @@ try {
     # Original packaged Xray is already an exact direct-bypass path in production config.
     $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0);$listener.Start()
     $serverPort=([Net.IPEndPoint]$listener.LocalEndpoint).Port;$listener.Stop()
-    $originalXray=@(Get-ChildItem (Join-Path $stage 'fixed\TER') -Recurse -File -Filter 'xray.exe')
-    Check ($originalXray.Count -eq 1) 'Ambiguous original fixture server core'
+    $packagedXray=@(Get-ChildItem (Join-Path $stage 'fixed\TER') -Recurse -File -Filter 'xray.exe')
+    Check ($packagedXray.Count -eq 1) 'Ambiguous packaged fixture server core'
+    # NotStoreConfigHere makes CoreManager copy bin into the profile; GetCoreExecFile and
+    # generated process_path bypass refer to THIS original path, not the package path.
+    $dataOriginalXray=Join-Path $fixtureProfile 'bin\xray\xray.exe'
+    Check (Test-Path -LiteralPath $dataOriginalXray -PathType Leaf) 'Supported original data-path Xray missing'
+    Check ((Get-FileHash $dataOriginalXray).Hash -eq (Get-FileHash $packagedXray[0].FullName).Hash) 'Data-path fixture Xray differs from exact reviewed package'
+    $originalXray=@(Get-Item -LiteralPath $dataOriginalXray)
     $serverConfig=Join-Path $stage 'gui-loopback-server.json'
     $serverJson=@{log=@{loglevel='none'};inbounds=@(@{tag='ci-loopback-socks';listen='127.0.0.1';port=$serverPort;protocol='socks';settings=@{auth='noauth';udp=$true;ip='127.0.0.1'}});outbounds=@(@{tag='direct';protocol='freedom';settings=@{}})} | ConvertTo-Json -Depth 8
     # Windows PowerShell5.1 Set-Content UTF8 writes a BOM, which Xray rejects.
@@ -365,6 +381,21 @@ try {
             if ($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed') { break }
             Start-Sleep -Milliseconds 500
         } while ([DateTime]::UtcNow -lt $until)
+        $serverNow=Get-Process -Id $fixtureServer.pid -ErrorAction SilentlyContinue
+        $gui.fixture_server=[ordered]@{present=($null -ne $serverNow);identity_matches=$false;properties_readable=$false}
+        if ($serverNow) {
+            try { $gui.fixture_server.identity_matches=($serverNow.Path -eq $fixtureServer.path -and $serverNow.StartTime.ToUniversalTime().Ticks -eq $fixtureServer.ticks);$gui.fixture_server.properties_readable=$true } catch {}
+        }
+        $gui.loopback_server_after_on=[ordered]@{google=(Head-Probe 'google' $serverPort);gstatic=(Head-Probe 'gstatic' $serverPort)}
+        $gui.no_proxy_after_on=[ordered]@{google=(Head-Probe 'google');gstatic=(Head-Probe 'gstatic')}
+        $gui.original_server_bypass_present=$false;$gui.protected_xray_bypass_present=$false
+        if (Test-Path -LiteralPath (Join-Path $work 'configPre.json')) {
+        $effectivePre=Get-Content -Raw -LiteralPath (Join-Path $work 'configPre.json') | ConvertFrom-Json
+        $effectivePaths=@(Read-DirectPaths $effectivePre.route)
+        $gui.original_server_bypass_present=($effectivePaths -contains $fixtureServer.path)
+        $gui.protected_xray_bypass_present=($effectivePaths -contains (Join-Path $protected 'xray.exe'))
+        }
+        Check ($gui.original_server_bypass_present -and $gui.protected_xray_bypass_present) 'GUI fixture must use supported original and protected core bypass paths'
         $gui.post_connect_observation=$connected
         $gui.actual_protected_core_count=$cores.Count
         $gui.fresh_core_generation_observed=($cores.Count -eq 2 -and @($owned | Where-Object { $beforeCores -contains "$($_.pid)|$($_.ticks)" }).Count -eq 0)
@@ -399,6 +430,17 @@ try {
             $mainConfigPath=Join-Path $work 'config.json'
             if (Test-Path -LiteralPath $mainConfigPath) {
                 $mainConfig=Get-Content -Raw -LiteralPath $mainConfigPath | ConvertFrom-Json
+                $proxyOutbounds=@($mainConfig.outbounds | Where-Object tag -eq 'proxy')
+                $gui.generated_proxy_metadata=[ordered]@{count=$proxyOutbounds.Count;is_socks=$false;expected_loopback_address=$false;expected_server_port=$false;has_credentials=$false;network_raw=$false;mux_enabled=$false}
+                if ($proxyOutbounds.Count -eq 1) {
+                    $proxy=$proxyOutbounds[0]
+                    $gui.generated_proxy_metadata.is_socks=($proxy.protocol -eq 'socks')
+                    $gui.generated_proxy_metadata.expected_loopback_address=($proxy.settings.address -eq '127.0.0.1')
+                    $gui.generated_proxy_metadata.expected_server_port=($proxy.settings.port -eq $serverPort)
+                    $gui.generated_proxy_metadata.has_credentials=(![string]::IsNullOrWhiteSpace($proxy.settings.user) -or ![string]::IsNullOrWhiteSpace($proxy.settings.pass))
+                    $gui.generated_proxy_metadata.network_raw=($proxy.streamSettings.network -eq 'raw')
+                    $gui.generated_proxy_metadata.mux_enabled=($proxy.mux.enabled -eq $true)
+                }
                 $socksInbounds=@($mainConfig.inbounds | Where-Object { $_.protocol -in @('socks','mixed') -and $_.listen -eq '127.0.0.1' -and $_.port -gt 0 -and $_.port -le 65535 })
                 if ($socksInbounds.Count -eq 1) {
                     $gui.production_socks_health_controls=[ordered]@{available=$true;google=(Head-Probe 'google' $socksInbounds[0].port);gstatic=(Head-Probe 'gstatic' $socksInbounds[0].port)}
