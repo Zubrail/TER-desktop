@@ -55,6 +55,17 @@ function Http-Probe {
     $values = & curl.exe @curlArgs 'https://www.gstatic.com/generate_204'
     return [pscustomobject]@{exit=$LASTEXITCODE;result=($values -join '')}
 }
+function Head-Probe([string]$target,[int]$socksPort=0) {
+    Check ($target -in @('google','gstatic')) 'Unknown fixed health-control target'
+    $curlArgs=@('--silent','--head','--connect-timeout','3','--max-time','6','--output','NUL','--write-out','%{http_code}|%{ssl_verify_result}')
+    if ($socksPort -gt 0) {
+        Check ($socksPort -le 65535) 'Invalid owned SOCKS port'
+        $curlArgs+=@('--socks5-hostname',('127.0.0.1:'+$socksPort),'--noproxy','localhost,127.0.0.1')
+    } else { $curlArgs+=@('--noproxy','*') }
+    $values=& curl.exe @curlArgs ('https://www.'+$target+'.com/generate_204')
+    return [pscustomobject]@{exit=$LASTEXITCODE;result=($values -join '')}
+}
+function Head-Ok($probe) { return $probe.exit -eq 0 -and $probe.result -match '^2[0-9][0-9]\|0$' }
 function Dns-Probe([string]$server='') {
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $job = Start-Job -ArgumentList $server -ScriptBlock {
@@ -323,6 +334,9 @@ try {
         $result.loopback_server.error_category=if ($serverError -match 'invalid character') {'invalid_json_character'} elseif ($serverError -match 'address already in use|Only one usage') {'listen_address_in_use'} elseif ($serverError.Length) {'other_native_error'} else {'none'}
     } catch { $result.loopback_server.error_category='diagnostic_unavailable' }
     Check ($ready -and !$serverProcess.HasExited) 'Exact original loopback fixture server not ready'
+    $healthControls=[ordered]@{direct_google=(Head-Probe 'google');loopback_google=(Head-Probe 'google' $serverPort);direct_gstatic=(Head-Probe 'gstatic');loopback_gstatic=(Head-Probe 'gstatic' $serverPort)}
+    $result.gui_health_controls_before_on=$healthControls
+    Check ((Head-Ok $healthControls.direct_gstatic) -and (Head-Ok $healthControls.loopback_gstatic)) 'Chosen GUI health endpoint must answer strict direct and owned-loopback SOCKS HEAD before ON'
     & python3 $helper gui-seed $fixtureProfile --port $serverPort
     Check ($LASTEXITCODE -eq 0) 'Normal SOCKS GUI seed failed'
     Start-App (Join-Path $stage 'fixed\TER\TER.exe')
@@ -337,6 +351,8 @@ try {
     $gui.initial_observation=$off
     if ($off.state -eq 'observed') {
         $beforeCores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) } | ForEach-Object { $p=Get-Process -Id $_.ProcessId;"$($p.Id)|$($p.StartTime.ToUniversalTime().Ticks)" })
+        $gui.before_core_count=$beforeCores.Count
+        $gui.before_tun_adapter_present=($null -ne (Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue))
         $on=Use-ConnectionButton 'Disconnected' $true
         Check ($on.state -eq 'invoked') 'Observed OFF button could not be invoked; no blind retry'
         $gui.connect_invoked=$true
@@ -351,6 +367,7 @@ try {
         } while ([DateTime]::UtcNow -lt $until)
         $gui.post_connect_observation=$connected
         $gui.actual_protected_core_count=$cores.Count
+        $gui.fresh_core_generation_observed=($cores.Count -eq 2 -and @($owned | Where-Object { $beforeCores -contains "$($_.pid)|$($_.ticks)" }).Count -eq 0)
         $gui.tun_adapter_present=($null -ne $tun)
         $gui.tun_adapter_up=($null -ne $tun -and $tun.Status -eq 'Up')
         $savedGui=Get-Content -Raw -LiteralPath (Join-Path $fixtureProfile 'guiConfigs\guiNConfig.json') | ConvertFrom-Json
@@ -376,7 +393,18 @@ try {
                 $gui.synthetic_log.core_config_failure=($ownText -match 'GenerateClientConfig.*failed|Failed to generate core config')
             } finally { $reader.Dispose() }
         }
-        if (!($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed')) { $gui.state='failed';$gui.reason='invoked_connect_did_not_establish_connected_cores_tun' }
+        if (!($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed')) {
+            $gui.state='failed';$gui.reason='invoked_connect_did_not_establish_connected_cores_tun'
+            $gui.production_socks_health_controls=[ordered]@{available=$false}
+            $mainConfigPath=Join-Path $work 'config.json'
+            if (Test-Path -LiteralPath $mainConfigPath) {
+                $mainConfig=Get-Content -Raw -LiteralPath $mainConfigPath | ConvertFrom-Json
+                $socksInbounds=@($mainConfig.inbounds | Where-Object { $_.protocol -in @('socks','mixed') -and $_.listen -eq '127.0.0.1' -and $_.port -gt 0 -and $_.port -le 65535 })
+                if ($socksInbounds.Count -eq 1) {
+                    $gui.production_socks_health_controls=[ordered]@{available=$true;google=(Head-Probe 'google' $socksInbounds[0].port);gstatic=(Head-Probe 'gstatic' $socksInbounds[0].port)}
+                }
+            }
+        }
         Check ($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed') 'Invoked GUI Connect did not establish connected state/cores/TUN'
         $adapterIds=@($tun.ifIndex)
         Check (@($owned | Where-Object { $beforeCores -contains "$($_.pid)|$($_.ticks)" }).Count -eq 0) 'GUI Connect reused pre-connect core generation'

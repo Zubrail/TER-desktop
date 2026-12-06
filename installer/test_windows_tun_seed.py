@@ -54,6 +54,7 @@ class TunSeedTests(unittest.TestCase):
         self.assertEqual(row, ('ci-gui-socks', 4, 2, '127.0.0.1', 23456, 0))
         config = json.loads((self.profile / 'guiConfigs' / 'guiNConfig.json').read_text(encoding='utf-8-sig'))
         self.assertFalse(config['TunModeItem']['EnableTun'])
+        self.assertEqual(config['SpeedTestItem']['SpeedPingTestUrl'], 'https://www.gstatic.com/generate_204')
         self.assertEqual(config['SystemProxyItem']['SysProxyType'], 2)
         self.assertEqual(config['SimpleDNSItem']['RemoteDNS'], 'https://1.1.1.1/dns-query')
 

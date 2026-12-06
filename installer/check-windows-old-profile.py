@@ -64,6 +64,8 @@ try:
         config.setdefault('SystemProxyItem', {})['SysProxyType'] = 2
         config.setdefault('RoutingBasicItem', {}).update(RoutingIndexId='ci-full-tun', DomainStrategy='AsIs')
         config.setdefault('SimpleDNSItem', {}).update(DirectDNS='1.1.1.1', RemoteDNS='https://1.1.1.1/dns-query', BootstrapDNS='1.1.1.1', FakeIP=False)
+        if a.mode == 'gui-seed':
+            config.setdefault('SpeedTestItem', {})['SpeedPingTestUrl'] = 'https://www.gstatic.com/generate_204'
         config_path.write_text(json.dumps(config), encoding='utf-8')
         (configs / 'ter-settings.txt').write_text('auto_update=0\nall_traffic=1\nconnect_after_elevation=0\nkill_switch=0\nprotocol=tcp\n', encoding='utf-8')
         raise SystemExit(0)
