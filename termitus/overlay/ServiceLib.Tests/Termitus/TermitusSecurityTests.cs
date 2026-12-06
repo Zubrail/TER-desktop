@@ -32,6 +32,44 @@ public class TermitusSecurityTests
     }
 
     [Test]
+    public async Task Tun_ActualRoutingBuilder_BypassesProtectedCoreExecutionPath()
+    {
+        var core = CoreInfoManager.Instance.GetCoreInfo().Single(c => c.CoreType == ECoreType.Xray);
+        var original = Utils.GetBinPath(Utils.GetExeName(core.CoreExes.First()), core.CoreType.ToString());
+        var created = !File.Exists(original);
+        Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+        if (created) File.WriteAllText(original, "synthetic resolver fixture; never executed");
+        try
+        {
+            var config = TerConfig(ECoreType.sing_box);
+            config.TunModeItem.EnableTun = true;
+            var node = CoreConfigTestFactory.CreateSocksNode(ECoreType.sing_box);
+            var context = CoreConfigTestFactory.CreateContext(config, node, ECoreType.sing_box) with
+            {
+                IsTunEnabled = true,
+                ProtectCoreTypeList = [ECoreType.Xray],
+            };
+            var builder = new CoreConfigSingboxService(context);
+            var result = builder.GenerateClientConfigContent();
+            await result.Success.Should().BeTrue();
+            // Invoke the actual private routing generator with protected execution; no
+            // OS impersonation, executable launch, ACL, global env or network mutation.
+            typeof(CoreConfigSingboxService).GetMethod("GenRouting", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(builder, new object?[] { true });
+            var effective = (SingboxConfig)typeof(CoreConfigSingboxService)
+                .GetField("_coreConfig", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(builder)!;
+            var bypass = effective.route.rules.Where(r => r.outbound == Global.DirectTag && r.process_path != null).SelectMany(r => r.process_path!).ToList();
+            await Assert.That(bypass).Contains(original);
+            await Assert.That(bypass).Contains(Path.Combine(TermitusWinHarden.ProtectedRoot(), Path.GetFileName(original)));
+            await Assert.That(bypass).DoesNotContain(Path.GetFileName(original));
+        }
+        finally
+        {
+            if (created) File.Delete(original);
+        }
+    }
+
+    [Test]
     public async Task Xray_SystemProxyMode_InboundIsLoopbackOnly_AndNoTrafficLog()
     {
         var config = TerConfig(ECoreType.Xray);

@@ -37,6 +37,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
     // Last real-delay results of OUR auto-select run: indexId -> ms (>0 = responded).
     private readonly ConcurrentDictionary<string, int> _delays = new();
+    private readonly TermitusAutoProbeFreshness _autoProbeFreshness = new();
 
     // Connection guard (0.3): auto-reconnect on core death / network change + kill switch.
     // Decisions come from TermitusReconnectPolicy (pure, unit-tested); this VM only acts.
@@ -558,6 +559,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         var engineAlive = CoreManager.Instance.TermitusCoreAlive() == true;
         var busy = _busy || _recovering;
         var interrupted = _interrupted;
+        var noConnection = _noConn;
         var guardTitle = _guardTitle;
         var guardHint = _guardHint;
 
@@ -567,7 +569,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             ShowFirstRun = !hasProfiles;
             UpdateLocation(server);
 
-            IsConnected = connected && engineAlive && !interrupted;
+            IsConnected = connected && engineAlive && !interrupted && !noConnection;
             if (!busy)
             {
                 if (guardTitle != null)
@@ -721,16 +723,17 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         // Make sure the default server is one that actually answered. If we have
         // no fresh result for it (first connect after start/import), test all.
         var server = await ConfigHandler.GetDefaultServer(_config);
-        if (server == null || !_delays.TryGetValue(server.IndexId, out var ms) || ms <= 0)
+        var pending = TermitusHandoverStore.Load();
+        var target = pending?.SubscriptionUrl == null ? null
+            : (await AppManager.Instance.SubItems()).FirstOrDefault(s => s.Url == pending.SubscriptionUrl);
+        var pendingTarget = server != null && pending != null && target != null && target.Id == server.Subid
+            && pending.TrialIdentity == TermitusHandoverStore.Identity(TermitusSettings.TrialCode);
+        var selectedAnswered = server != null && _delays.TryGetValue(server.IndexId, out var ms) && ms > 0;
+        if (_autoProbeFreshness.NeedsRefresh(_choice == TermitusLocations.AutoKey, pendingTarget, selectedAnswered))
         {
             OnUi(() => StatusText = Loc.FindingBestServer);
             // An approved idle handover deliberately selected a target account.
             // Its explicit Connect must not fall back to the old trial's global best.
-            var pending = TermitusHandoverStore.Load();
-            var target = pending?.SubscriptionUrl == null ? null
-                : (await AppManager.Instance.SubItems()).FirstOrDefault(s => s.Url == pending.SubscriptionUrl);
-            var pendingTarget = server != null && target?.Id == server.Subid
-                && pending!.TrialIdentity == TermitusHandoverStore.Identity(TermitusSettings.TrialCode);
             await TestAllAsync();
             if (pendingTarget)
             {
@@ -793,10 +796,24 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             tunSkipped = true; // the Mac authorization dialog was closed while the core started
         }
 
+        var startedId = server!.IndexId;
+        var core = CoreManager.Instance;
+        var startupConfirmed = await TermitusConnectionStartup.ConfirmAsync(
+            () => core.TermitusCoreRunFor(startedId), ProbeTunnelAsync,
+            generation => _config.IndexId == startedId && core.TermitusCoreRunMatches(startedId, generation));
+        if (!startupConfirmed) SetNoConnectionState(); // No intermediate healthy render when busy is released.
         _connected = true;
         _connectedAt = DateTime.Now;
         OnUi(() => IsConnecting = false);
         SetBusy(false);
+        if (!startupConfirmed)
+        {
+            // Keep the user's requested session, but never paint an unverified
+            // process as working. The existing bounded guard owns recovery.
+            _policy.ReportProbe(false);
+            await ShowNoConnectionAsync();
+            return;
+        }
         await RefreshStateAsync();
         if (tunSkipped)
         {
@@ -831,6 +848,9 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     /// in the server list) over every imported server; results land in _delays.
     /// </summary>
     private async Task TestAllAsync()
+        => await _autoProbeFreshness.RefreshAsync(TestAllCoreAsync, _delays.Clear);
+
+    private async Task<bool> TestAllCoreAsync()
     {
         var profiles = await AppManager.Instance.ProfileItems("") ?? [];
         profiles = profiles.Where(p => p.ConfigType != EConfigType.Custom).ToList();
@@ -838,10 +858,9 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         NoteTransportKinds(profiles);
         if (profiles.Count == 0)
         {
-            return;
+            return false;
         }
 
-        _delays.Clear();
         if (TermitusTestHooks.IsTestInstance && !TermitusTestHooks.ProbeSpec.IsNullOrEmpty())
         {
             // Test instance only (TER_TEST_PROBE): simulated results instead of real probes.
@@ -852,7 +871,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 _delays[p.IndexId] = TermitusConnCheck.ApplySpec(rules, TermitusLocations.KeyOf(p.Remarks), kind, 120);
             }
             await Task.Delay(400);
-            return;
+            return true;
         }
         var service = new SpeedtestService(_config, async result =>
         {
@@ -875,9 +894,11 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
+            return false;
         }
 
         Logging.SaveLog($"{_tag}: real delay results {_delays.Count(kv => kv.Value > 0)}/{profiles.Count} ok");
+        return true;
     }
 
     /// <summary>
@@ -1223,11 +1244,21 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     {
         Logging.SaveLog($"{_tag}: guard: no connection after {TermitusReconnectPolicy.MaxAliveAttempts} automatic fixes; waiting for the user");
         TermitusErrorLog.Add("нет соединения после трёх автоматических попыток");
+        await ShowNoConnectionAsync();
+    }
+
+    private async Task ShowNoConnectionAsync()
+    {
+        SetNoConnectionState();
+        NoticeManager.Instance.Enqueue(Loc.NoConnectionClick);
+        await RefreshStateAsync();
+    }
+
+    private void SetNoConnectionState()
+    {
         _noConn = true;
         _guardTitle = Loc.NoConnectionClick;
         _guardHint = Loc.NoConnectionClickHint;
-        NoticeManager.Instance.Enqueue(Loc.NoConnectionClick);
-        await RefreshStateAsync();
     }
 
     /// <summary>The click on «Нет соединения — нажмите, чтобы переподключить»: a fresh round, switching the server.</summary>

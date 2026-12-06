@@ -355,7 +355,7 @@ public static class TermitusNetwork
             };
             using var client = new HttpClient(handler) { Timeout = timeout };
             using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-            return (int)resp.StatusCode < 500;
+            return resp.IsSuccessStatusCode;
         }
         catch
         {

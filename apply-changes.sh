@@ -499,6 +499,17 @@ if [ -f "$CM" ] && ! grep -q "TermitusWinHarden.CoreFor" "$CM"; then
   note "CoreManager: на Windows с правами администратора ядра и конфиг берутся из защищённой копии (D-2)"
 fi
 
+# The elevated Xray process runs from ProgramData, not its installation path.
+# TUN must bypass that exact trusted copy too, otherwise it captures its own outbound.
+SBR="$ROOT/ServiceLib/Services/CoreConfig/Singbox/SingboxRoutingService.cs"
+if [ -f "$SBR" ] && ! grep -q "TermitusWinHarden.CoreBypassPaths" "$SBR"; then
+  backup "$SBR"
+  perl -0777 -pi -e 's{directExeSet\.Add\(exePath\);}{directExeSet.UnionWith(ServiceLib.Services.TermitusWinHarden.CoreBypassPaths(exePath, protectedExecution ?? ServiceLib.Services.TermitusWinHarden.Active));}' "$SBR"
+  # Private argument is a pure config-generation seam, never a user/runtime setting.
+  perl -0777 -pi -e 's{private void GenRouting\(\)}{private void GenRouting(bool? protectedExecution = null)}; s{var lstDirectExe = BuildRoutingDirectExe\(\);}{var lstDirectExe = BuildRoutingDirectExe(protectedExecution);}; s{private List<string> BuildRoutingDirectExe\(\)}{private List<string> BuildRoutingDirectExe(bool? protectedExecution = null)}' "$SBR"
+  grep -q "TermitusWinHarden.CoreBypassPaths" "$SBR" || { echo "ERROR: Windows protected-core TUN bypass anchor missing"; exit 1; }
+fi
+
 # ---- TER 0.6.5: Windows tray icon is owned by TermitusTrayWin (state icon + tooltip) ----
 # Upstream's StatusBarView.RefreshIcon re-skins the tray icon by system-proxy type on every change and would
 # overwrite TER's icon; on Windows only the window icon is refreshed there.

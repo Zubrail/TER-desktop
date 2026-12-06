@@ -97,6 +97,19 @@ public static class TermitusWinHarden
 
     public static string WorkDirPath() => Path.Combine(ProtectedRoot(), "work");
 
+    /// <summary>Exact process paths allowed to escape TUN for a core. Resolves paths only;
+    /// never copies files or changes ACLs during routing generation. Keep the installation
+    /// path as well as the verified elevated execution path, never a process-name wildcard.</summary>
+    public static IEnumerable<string> CoreBypassPaths(string userCoreExe, bool protectedExecution)
+    {
+        yield return userCoreExe;
+        if (protectedExecution)
+        {
+            yield return Path.Combine(ProtectedRoot(), Path.GetFileName(userCoreExe));
+        }
+    }
+
+
     private static bool IsElevated()
     {
         if (!OperatingSystem.IsWindows())

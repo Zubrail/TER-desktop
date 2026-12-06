@@ -331,6 +331,11 @@ Actual TER.exe bundle6.0 manifest/runtimeconfig was parsed read-only using offic
 
 Four installer path-negative tests passed. Existing464common tests belong to reviewed2db source verification; they were not redundantly rerun during packaging. TER.exe/setup remain Authenticode-unsigned; no Windows installation/update/uninstall/DPI/DPAPI/VPN acceptance or publication is claimed here. Exact artifacts and hashes handed to the native Windows helper; existing owner profiles/VM and other worktrees unchanged. Receipt: inventory reconciliation-20261205/windows-final-2db-artifacts.json.
 
+
+## Windows 0.7.1 review candidate (6 December 2026)
+
+Build with the existing `bash package-ter-win.sh`, then `python3 installer/build-windows-installer.py dist/TER-0.7.1-win-x64.zip --version 0.7.1 --manifest-only --register-manifest` and commit the reviewed generated manifest before the final installer build. Reuse unchanged Xray v26.11.9, sing-box v1.14.4, their side DLLs and geo assets from the verified published 0.7.0 ZIP (SHA256 `327a655ac5c66f5210b2e5fc91ecb9c99c7ad5d69c286ba4e9b7e0d9fd36174f`). Corresponding source is the signed immutable `v0.7.1-win-review1` review tag; publish that exact source before distributing the candidate. Keep latest/update publication separate until native Windows elevated TUN Connect/HTTPS/DNS/Disconnect and profile-preserving upgrade acceptance. Config/unit tests do not establish native dataplane success.
+
 ## Manual Windows shared-test job (5 December 2026)
 
 `.github/workflows/windows-shared-tests.yml` runs separately from installer acceptance, manually on the disposable `windows-2022` hosted runner. It requires the public snapshot's bundled pristine upstream at `UPSTREAM_COMMIT`. A standard `ubuntu-24.04` preparation job applies the existing Unix overlay without `--rename-assembly` and transfers the applied source using pinned artifact actions, a SHA256 check and the exact triggering commit marker. The Windows job builds the existing TUnit project with SDK10.0.401, and executes selected existing classes with a separately SHA512-verified official runtime10.0.15. No core download, application launch, real backend/account action, publication or credentials are required.

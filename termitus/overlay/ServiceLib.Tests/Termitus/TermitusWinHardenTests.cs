@@ -9,6 +9,35 @@ public class TermitusWinHardenTests
     private static string Hex(byte[] d) => Convert.ToHexString(SHA256.HashData(d)).ToLowerInvariant();
 
     [Test]
+    public async Task TunBypass_IncludesExactProtectedExecutionPathOnlyWhenActive()
+    {
+        var original = Path.Combine(Path.GetTempPath(), "TER", "bin", "xray.exe");
+        var protectedPath = Path.Combine(TermitusWinHarden.ProtectedRoot(), "xray.exe");
+        await Assert.That(TermitusWinHarden.CoreBypassPaths(original, false).SequenceEqual(new[] { original })).IsTrue();
+        await Assert.That(TermitusWinHarden.CoreBypassPaths(original, true).SequenceEqual(new[] { original, protectedPath })).IsTrue();
+        await Assert.That(TermitusWinHarden.CoreBypassPaths(original, true).All(Path.IsPathFullyQualified)).IsTrue();
+    }
+
+    [Test]
+    public async Task ProtectedTunConfig_PreservesExactCoreBypassThroughSanitizer()
+    {
+        var original = Path.Combine(Path.GetTempPath(), "TER", "bin", "xray.exe");
+        var paths = TermitusWinHarden.CoreBypassPaths(original, true).ToArray();
+        var config = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            inbounds = new[] { new { type = "tun" } },
+            outbounds = new[] { new { type = "direct", tag = "direct" } },
+            route = new { rules = new[] { new { outbound = "direct", process_path = paths } } }
+        });
+        var clean = TermitusConfigSanitizer.Sanitize(config, TermitusWinHarden.WorkDirPath());
+        using var document = System.Text.Json.JsonDocument.Parse(clean!);
+        var actual = document.RootElement.GetProperty("route").GetProperty("rules")[0].GetProperty("process_path")
+            .EnumerateArray().Select(p => p.GetString()).ToArray();
+        await Assert.That(actual.SequenceEqual(paths)).IsTrue();
+        await Assert.That(actual).Contains(Path.Combine(TermitusWinHarden.ProtectedRoot(), "xray.exe"));
+    }
+
+    [Test]
     public async Task CopyVerified_KeepsOnlyACopyThatMatchesThePinnedHash()
     {
         var tmp = Directory.CreateTempSubdirectory("ter-harden").FullName;
