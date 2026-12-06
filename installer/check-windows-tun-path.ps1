@@ -349,6 +349,34 @@ try {
             if ($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed') { break }
             Start-Sleep -Milliseconds 500
         } while ([DateTime]::UtcNow -lt $until)
+        $gui.post_connect_observation=$connected
+        $gui.actual_protected_core_count=$cores.Count
+        $gui.tun_adapter_present=($null -ne $tun)
+        $gui.tun_adapter_up=($null -ne $tun -and $tun.Status -eq 'Up')
+        $savedGui=Get-Content -Raw -LiteralPath (Join-Path $fixtureProfile 'guiConfigs\guiNConfig.json') | ConvertFrom-Json
+        $gui.selected_fixture_profile=($savedGui.IndexId -eq 'ci-gui-socks')
+        $gui.saved_tun_enabled=($savedGui.TunModeItem.EnableTun -eq $true)
+        $gui.saved_proxy_mode=[int]$savedGui.SystemProxyItem.SysProxyType
+        $pingTarget=[string]$savedGui.SpeedTestItem.SpeedPingTestUrl
+        $gui.health_target=if ($pingTarget -eq 'https://www.google.com/generate_204') {'google_204'} elseif ($pingTarget -eq 'https://www.gstatic.com/generate_204') {'gstatic_204'} else {'other_or_default'}
+        # Only this disposable synthetic app's log, bounded read and allowlisted classes/counts.
+        $gui.synthetic_log=[ordered]@{available=$false;real_delay_answered=$null;real_delay_total=$null;http_exception=$false;socket_exception=$false;core_config_failure=$false}
+        $ownLog=Join-Path $fixtureProfile ('guiLogs\'+[DateTime]::Now.ToString('yyyy-MM-dd')+'.txt')
+        if (Test-Path -LiteralPath $ownLog) {
+            $stream=[IO.File]::Open($ownLog,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+            $reader=[IO.StreamReader]::new($stream)
+            try {
+                if ($stream.Length -gt 65536) { $stream.Seek(-65536,[IO.SeekOrigin]::End) | Out-Null }
+                $chars=[char[]]::new(65536);$count=$reader.Read($chars,0,65536);$ownText=[string]::new($chars,0,$count)
+                $gui.synthetic_log.available=$true
+                $delayMatches=[regex]::Matches($ownText,'real delay results ([0-9]+)/([0-9]+) ok')
+                if ($delayMatches.Count) { $m=$delayMatches[$delayMatches.Count-1];$gui.synthetic_log.real_delay_answered=[int]$m.Groups[1].Value;$gui.synthetic_log.real_delay_total=[int]$m.Groups[2].Value }
+                $gui.synthetic_log.http_exception=($ownText -match 'HttpRequestException')
+                $gui.synthetic_log.socket_exception=($ownText -match 'SocketException')
+                $gui.synthetic_log.core_config_failure=($ownText -match 'GenerateClientConfig.*failed|Failed to generate core config')
+            } finally { $reader.Dispose() }
+        }
+        if (!($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed')) { $gui.state='failed';$gui.reason='invoked_connect_did_not_establish_connected_cores_tun' }
         Check ($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed') 'Invoked GUI Connect did not establish connected state/cores/TUN'
         $adapterIds=@($tun.ifIndex)
         Check (@($owned | Where-Object { $beforeCores -contains "$($_.pid)|$($_.ticks)" }).Count -eq 0) 'GUI Connect reused pre-connect core generation'
