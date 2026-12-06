@@ -31,13 +31,43 @@ Check ($c.timed_out -and $c.native_handle_owned) 'Timeout not captured'
             result = subprocess.run([shell, '-NoLogo', '-NoProfile', '-File', str(target), shell], capture_output=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
 
+    def test_actual_owned_handle_exit_between_identity_and_kill(self):
+        shell = shutil.which('powershell.exe') or shutil.which('pwsh')
+        if not shell:
+            self.skipTest('PowerShell unavailable')
+        source = pathlib.Path(__file__).with_name('check-windows-tun-path.ps1').read_text(encoding='utf-8-sig')
+        functions = source[source.index('function Assert-OwnedIdentity'):source.index('function Stop-Fixture')]
+        script = """
+param([string]$NativeShell)
+$ErrorActionPreference='Stop'
+$script:result=[ordered]@{cleanup_identity_observations=@()}
+function Check([bool]$ok,[string]$message) { if (!$ok) { throw $message } }
+FUNCTIONS
+$p=[Diagnostics.Process]::new()
+try {
+    $p.StartInfo=[Diagnostics.ProcessStartInfo]::new($NativeShell,'-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Milliseconds 500"')
+    $p.StartInfo.UseShellExecute=$false;$p.StartInfo.CreateNoWindow=$true
+    Check ($p.Start()) 'Process start failed'
+    $null=$p.Handle
+    $record=@{path=$p.Path;ticks=$p.StartTime.ToUniversalTime().Ticks}
+    Assert-OwnedIdentity $p $record
+    Check ($p.WaitForExit(5000)) 'Natural exit missing'
+    Stop-VerifiedHandle $p
+} finally { if (!$p.HasExited) {$p.Kill();$null=$p.WaitForExit(5000)};$p.Dispose() }
+""".replace('FUNCTIONS', functions)
+        with tempfile.TemporaryDirectory() as temp:
+            target = pathlib.Path(temp) / 'exit-race.ps1'
+            target.write_text(script, encoding='utf-8-sig')
+            result = subprocess.run([shell, '-NoLogo', '-NoProfile', '-File', str(target), shell], capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+
     def test_observation_never_relaxes_cleanup_identity(self):
         shell = shutil.which('powershell.exe') or shutil.which('pwsh')
         if not shell:
             self.skipTest('PowerShell unavailable')
         source = pathlib.Path(__file__).with_name('check-windows-tun-path.ps1').read_text(encoding='utf-8-sig')
         start = source.index('            $identity=[ordered]@{')
-        end = source.index('            Stop-Process -Id $p.Id -Force', start)
+        end = source.index("            Check ($sameIdentity) 'Owned core PID identity changed'", start) + len("            Check ($sameIdentity) 'Owned core PID identity changed'")
         guard = source[start:end]
         # Execute the product harness guard, not a second implementation of its decision.
         script = """

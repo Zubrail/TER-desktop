@@ -75,15 +75,7 @@ function Dns-Probe([string]$server='') {
         return [pscustomobject]$answer
     } finally { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force }
 }
-function Stop-Fixture {
-    if (!$script:ownsFixtureScope) { return }
-    if ($script:app) {
-        $script:app.Refresh()
-        if (!$script:app.HasExited) { & taskkill.exe /PID $script:app.Id /T /F | Out-Null; $null=$script:app.WaitForExit(10000) }
-    }
-    foreach ($record in $script:owned) {
-        $p = Get-Process -Id $record.pid -ErrorAction SilentlyContinue
-        if ($p) {
+function Assert-OwnedIdentity($p,$record) {
             $identity=[ordered]@{path_equal=$null;start_equal=$null;start_read_attempted=$false;properties_readable=$false;exited_after_read=$null;exit_readable=$false}
             try {
                 $identity.path_equal=($p.Path -eq $record.path)
@@ -104,10 +96,31 @@ function Stop-Fixture {
                 $script:result.cleanup_identity_observations=@($script:result.cleanup_identity_observations)+@($identity)
             }
             Check ($sameIdentity) 'Owned core PID identity changed'
-            Stop-Process -Id $p.Id -Force
-            Check ($p.WaitForExit(10000)) 'Owned core did not exit'
+}
+function Stop-VerifiedHandle([Diagnostics.Process]$process) {
+    try { $process.Kill() } catch { if (!$process.HasExited) { throw } }
+    Check ($process.WaitForExit(10000)) 'Owned core did not exit'
+}
+function Stop-Fixture {
+    if (!$script:ownsFixtureScope) { return }
+    $pinned=[Collections.Generic.List[Diagnostics.Process]]::new()
+    try {
+        # Prove identity while live, before taskkill /T terminates descendants.
+        foreach ($record in $script:owned) {
+            $p=Get-Process -Id $record.pid -ErrorAction SilentlyContinue
+            if ($p) {
+                $pinned.Add($p)
+                $handle=$p.Handle # Pin this native process before identity reads; no later PID lookup.
+                Check ($null -ne $handle -and $handle -ne [IntPtr]::Zero) 'Owned core handle unavailable'
+                Assert-OwnedIdentity $p $record
+            }
         }
-    }
+        if ($script:app) {
+            $script:app.Refresh()
+            if (!$script:app.HasExited) { & taskkill.exe /PID $script:app.Id /T /F | Out-Null; $null=$script:app.WaitForExit(10000) }
+        }
+        foreach ($process in $pinned) { Stop-VerifiedHandle $process }
+    } finally { foreach ($process in $pinned) { $process.Dispose() } }
     # Same exact Wintun device removal used by WindowsUtils.RemoveTunDevice.
     # Baseline explicitly forbids this device before the fixture creates it.
     if (Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue) {
@@ -172,6 +185,20 @@ try {
     $timeout=Invoke-OwnedNativeCheck $nativeShell '-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 10"' 300
     $result.native_exit_contract=[ordered]@{zero=$exit0;nonzero=$exit7;timeout=$timeout}
     Check (!$exit0.timed_out -and $exit0.exit -eq 0 -and !$exit7.timed_out -and $exit7.exit -eq 7 -and $timeout.timed_out) 'Actual native exit/timeout contract failed'
+    # Real native exit between identity proof and cleanup, using the same owned-handle code.
+    $race=[Diagnostics.Process]::new()
+    try {
+        $race.StartInfo=[Diagnostics.ProcessStartInfo]::new($nativeShell,'-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Milliseconds 500"')
+        $race.StartInfo.UseShellExecute=$false;$race.StartInfo.CreateNoWindow=$true
+        Check ($race.Start()) 'Owned exit-race process did not start'
+        $null=$race.Handle
+        $raceRecord=@{path=$race.Path;ticks=$race.StartTime.ToUniversalTime().Ticks}
+        Check (![string]::IsNullOrWhiteSpace($raceRecord.path)) 'Owned exit-race process identity unavailable'
+        Assert-OwnedIdentity $race $raceRecord
+        Check ($race.WaitForExit(5000)) 'Owned exit-race process did not naturally exit'
+        Stop-VerifiedHandle $race
+        $result.native_exit_between_proof_and_kill_verified=$true
+    } finally { if (!$race.HasExited) { $race.Kill();$null=$race.WaitForExit(5000) };$race.Dispose() }
     $ownsFixtureScope=$true
     New-Item -ItemType Directory -Path $stage | Out-Null
     Expand-Archive $OldZip (Join-Path $stage 'old')
@@ -369,7 +396,7 @@ try {
         try { Stop-Fixture } finally {
         if ($fixtureServer) {
             $p=Get-Process -Id $fixtureServer.pid -ErrorAction SilentlyContinue
-            if ($p) { Check ($p.Path -eq $fixtureServer.path -and $p.StartTime.ToUniversalTime().Ticks -eq $fixtureServer.ticks) 'Fixture server identity changed';Stop-Process -Id $p.Id -Force;Check ($p.WaitForExit(10000)) 'Fixture server did not stop' }
+            if ($p) { try { $handle=$p.Handle;Check ($null -ne $handle -and $handle -ne [IntPtr]::Zero) 'Fixture server handle unavailable';Assert-OwnedIdentity $p $fixtureServer;Stop-VerifiedHandle $p } finally { $p.Dispose() } }
         }
         }
         $proxyAfter=Get-ItemProperty $proxyPath | Select-Object ProxyEnable,ProxyServer,ProxyOverride,AutoConfigURL
