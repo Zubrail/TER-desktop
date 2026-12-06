@@ -10,7 +10,7 @@ $protected = Join-Path $env:ProgramData 'TeRMiTuS\core'
 $work = Join-Path $protected 'work'
 $helper = Join-Path $PSScriptRoot 'check-windows-old-profile.py'
 $stage = Join-Path $env:RUNNER_TEMP 'ter-tun-causal'
-$result = [ordered]@{scope='owned synthetic custom SOCKS freedom -> actual protected Xray public egress; not GUI Connect/Disconnect';phases=@();ordinary_disconnect='NOT_TESTED'}
+$result = [ordered]@{scope='owned synthetic custom SOCKS freedom -> actual protected Xray public egress; not GUI Connect/Disconnect';phases=@();cleanup_identity_observations=@();ordinary_disconnect='NOT_TESTED'}
 $app = $null
 $owned = @()
 $adapterIds = @()
@@ -59,7 +59,26 @@ function Stop-Fixture {
     foreach ($record in $script:owned) {
         $p = Get-Process -Id $record.pid -ErrorAction SilentlyContinue
         if ($p) {
-            Check ($p.Path -eq $record.path -and $p.StartTime.ToUniversalTime().Ticks -eq $record.ticks) 'Owned core PID identity changed'
+            $identity=[ordered]@{path_equal=$null;start_equal=$null;start_read_attempted=$false;properties_readable=$false;exited_after_read=$null;exit_readable=$false}
+            try {
+                $identity.path_equal=($p.Path -eq $record.path)
+                # Preserve the original short circuit: do not read StartTime if Path differs.
+                if ($identity.path_equal) {
+                    $identity.start_read_attempted=$true
+                    $identity.start_equal=($p.StartTime.ToUniversalTime().Ticks -eq $record.ticks)
+                }
+                $identity.properties_readable=$true
+            } catch {
+                try { $identity.exited_after_read=$p.HasExited;$identity.exit_readable=$true } catch {}
+                $script:result.cleanup_identity_observations=@($script:result.cleanup_identity_observations)+@($identity)
+                throw
+            }
+            $sameIdentity=$identity.path_equal -and $identity.start_equal
+            if (!$sameIdentity) {
+                try { $identity.exited_after_read=$p.HasExited;$identity.exit_readable=$true } catch {}
+                $script:result.cleanup_identity_observations=@($script:result.cleanup_identity_observations)+@($identity)
+            }
+            Check ($sameIdentity) 'Owned core PID identity changed'
             Stop-Process -Id $p.Id -Force
             Check ($p.WaitForExit(10000)) 'Owned core did not exit'
         }
