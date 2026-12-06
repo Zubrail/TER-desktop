@@ -176,6 +176,11 @@ try {
         $dnsDefault=if ($phase -eq 'fixed') { Dns-Probe } else { $null }
         $dns=@(Get-DnsClientServerAddress -InterfaceIndex $tun.ifIndex | ForEach-Object ServerAddresses)
         $dnsExplicit=if ($phase -eq 'fixed' -and $dns.Count) { Dns-Probe $dns[0] } else { $null }
+        if ($phase -eq 'fixed') {
+            Check (@($cfg.route.rules | Where-Object { $_.action -eq 'hijack-dns' -and @($_.port) -contains 53 -and @($_.process_path) -contains $xray }).Count -eq 1) 'Protected core port53 DNS hijack must remain enabled'
+            $remoteDns=@($cfg.dns.servers | Where-Object tag -eq $cfg.dns.final)
+            Check ($remoteDns.Count -eq 1 -and $remoteDns[0].type -eq 'https' -and $remoteDns[0].detour -eq 'proxy' -and $remoteDns[0].server -eq '1.1.1.1' -and (!$remoteDns[0].server_port -or $remoteDns[0].server_port -eq 443)) 'Synthetic freedom remote DNS must use supported proxied DoH443'
+        }
         $dnsMetadata=[ordered]@{final=[string]$cfg.dns.final;server_types=@($cfg.dns.servers | ForEach-Object type);server_detours=@($cfg.dns.servers | ForEach-Object detour);hijack_dns_rules=@($cfg.route.rules | Where-Object action -eq 'hijack-dns').Count}
         $result.phases += [ordered]@{dns_config_metadata=$dnsMetadata;phase=$phase;protected_bypass=$hasProtected;core_image_hashes_match=$true;tun_up=($tun.Status -eq 'Up');capture_routes=$routes;https_selected_route=$selectedRoute;https=$https;os_dns_default=$dnsDefault;tun_dns_server_count=$dns.Count;os_dns_via_configured_tun_server=$dnsExplicit}
         if ($phase -eq 'fixed' -and $https.exit -eq 0 -and $https.result -eq '204|0' -and $dnsDefault.ok -and $dnsExplicit.ok) {

@@ -40,6 +40,7 @@ class TunSeedTests(unittest.TestCase):
         config = json.loads((self.profile / 'guiConfigs' / 'guiNConfig.json').read_text(encoding='utf-8-sig'))
         self.assertTrue(config['TunModeItem']['EnableTun'])
         self.assertTrue(config['TunModeItem']['EnableLegacyProtect'])
+        self.assertEqual(config['SimpleDNSItem']['RemoteDNS'], 'https://1.1.1.1/dns-query')
         self.assertEqual(config['SystemProxyItem']['SysProxyType'], 2)
         core = json.loads((self.profile / 'guiConfigs' / 'ci-freedom.json').read_text())
         self.assertEqual(core['inbounds'][0]['listen'], '127.0.0.1')
