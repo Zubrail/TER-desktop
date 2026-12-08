@@ -514,7 +514,10 @@ try {
         # Use-ConnectionButton loads these inside its job; the parent has a separate type table.
         Add-Type -AssemblyName UIAutomationClient
         Add-Type -AssemblyName UIAutomationTypes
-        $window=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]::new($app.MainWindowHandle))
+        $app.Refresh()
+        [IntPtr]$mainHandle=$app.MainWindowHandle
+        Check ($mainHandle -ne [IntPtr]::Zero) 'Own Auto main window handle is zero'
+        $window=[System.Windows.Automation.AutomationElement]::FromHandle($mainHandle)
         $windowPattern=$null
         Check ($window.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern,[ref]$windowPattern)) 'Own window minimize pattern unavailable'
         $windowPattern.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Minimized)
