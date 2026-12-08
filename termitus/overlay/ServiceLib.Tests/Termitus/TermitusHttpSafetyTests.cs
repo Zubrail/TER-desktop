@@ -150,4 +150,39 @@ public class TermitusHttpSafetyTests
         await Assert.That(TermitusHttp.IsSafeBrowserUrl("https://example.test/payment?id=synthetic")).IsTrue();
     }
 
+    [Test]
+    public async Task OriginBoundHintsNeverFollowRedirectToJsonFromAnotherOrigin()
+    {
+        var source = new TcpListener(IPAddress.Loopback, 0); source.Start();
+        var target = new TcpListener(IPAddress.Loopback, 0); target.Start();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var redirected = false;
+        var sourceServer = Task.Run(async () => {
+            using var peer = await source.AcceptTcpClientAsync(stop.Token);
+            await using var stream = peer.GetStream();
+            var b = new byte[1]; await stream.ReadExactlyAsync(b, stop.Token);
+            var location = $"http://127.0.0.1:{((IPEndPoint)target.LocalEndpoint).Port}/synthetic-hints";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), stop.Token);
+        });
+        var targetServer = Task.Run(async () => {
+            try {
+                using var peer = await target.AcceptTcpClientAsync(stop.Token); redirected = true;
+                await using var stream = peer.GetStream();
+                var b = new byte[1]; await stream.ReadExactlyAsync(b, stop.Token);
+                var body = Encoding.UTF8.GetBytes("{\"schema\":1,\"hints\":[]}");
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"), stop.Token);
+                await stream.WriteAsync(body, stop.Token);
+            } catch (OperationCanceledException) { }
+        });
+        try {
+            // HTTP is only this native loopback fixture; production HintUrl requires HTTPS.
+            var result = await TermitusHttp.GetOriginBoundAsync($"http://127.0.0.1:{((IPEndPoint)source.LocalEndpoint).Port}/synthetic",
+                TimeSpan.FromSeconds(2), stop.Token);
+            await Assert.That(result.Status).IsEqualTo(302);
+            await Assert.That(result.IsSuccess).IsFalse();
+            await sourceServer;
+            await Assert.That(redirected).IsFalse();
+        } finally { stop.Cancel(); source.Stop(); target.Stop(); await Task.WhenAll(sourceServer, targetServer); }
+    }
+
 }

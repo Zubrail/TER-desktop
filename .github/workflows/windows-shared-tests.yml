@@ -117,7 +117,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & dotnet build ServiceLib.Tests/ServiceLib.Tests.csproj -c Debug --no-restore -m:2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Run existing Windows-relevant classes on exact runtime
+      - name: Run all common classes on exact Windows runtime
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -125,22 +125,35 @@ jobs:
           Remove-Item Env:V2RAYN_LOCAL_APPLICATION_DATA_V2 -ErrorAction SilentlyContinue
           Get-ChildItem Env:TER_TEST_* | Remove-Item
           $assembly = 'ServiceLib.Tests/bin/Debug/net10.0/ServiceLib.Tests.dll'
-          $classes = @('TermitusWindowsFinishTests', 'TermitusHandoverTests', 'TermitusHandoverResumeTests', 'TermitusWinUpdateTests', 'TermitusWinInstallGateTests', 'TermitusUpdateStagingTests', 'TermitusSecurityTests', 'TermitusSecretStoreTests')
-          foreach ($class in $classes) {
-            Write-Output "Existing class: $class"
-            & $env:TER_CI_DOTNET_HOST exec --fx-version 10.0.15 $assembly --treenode-filter "/*/*/$class/*"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $listing = & $env:TER_CI_DOTNET_HOST exec --fx-version 10.0.15 $assembly --list-tests json --no-ansi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $discovery = ($listing -join "`n") | ConvertFrom-Json
+          if ($discovery.schemaVersion -ne 1 -or @($discovery.tests).Count -lt 516) { throw 'Incomplete native test discovery' }
+          $groups = @($discovery.tests | Group-Object { $_.type.typeName })
+          if (@($groups | Where-Object Name -eq 'TermitusWinHardenTests').Count -ne 1) { throw 'Harden discovery missing' }
+          $total=0
+          $results=Join-Path $env:RUNNER_TEMP 'ter-complete-common-results'
+          New-Item -ItemType Directory -Path $results | Out-Null
+          foreach ($group in $groups) {
+            $class=$group.Name
+            if ($class -notmatch '^[A-Za-z0-9_]+$') { throw 'Unexpected test class identity' }
+            $expected=@($group.Group).Count
+            if ($class -eq 'TermitusWinHardenTests') { $env:TER_TEST_INSTANCE='ci-harden' }
+            try {
+              & $env:TER_CI_DOTNET_HOST exec --fx-version 10.0.15 $assembly --treenode-filter "/*/*/$class/*" --minimum-expected-tests $expected --report-trx --report-trx-filename "$results/$class.trx"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } finally { Remove-Item Env:TER_TEST_INSTANCE -ErrorAction SilentlyContinue }
+            [xml]$trx=Get-Content -LiteralPath "$results/$class.trx" -Raw
+            $counters=$trx.TestRun.ResultSummary.Counters
+            if ([int]$counters.total -ne $expected -or [int]$counters.passed -ne $expected -or [int]$counters.failed -ne 0 -or [int]$counters.notExecuted -ne 0) { throw 'Native result differs from complete discovery' }
+            $total += [int]$counters.total
+            Write-Output "Verified class $class count $expected"
           }
-          # Hosted Windows is administrative. This existing test class explicitly
-          # tests the non-elevated/inactive path through the supported Debug seam.
-          # Do not claim privileged ACL, native DPAPI, actual installer or GUI proof.
-          $env:TER_TEST_INSTANCE = 'ci-harden'
-          try {
-            & $env:TER_CI_DOTNET_HOST exec --fx-version 10.0.15 $assembly --treenode-filter '/*/*/TermitusWinHardenTests/*'
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } finally { Remove-Item Env:TER_TEST_INSTANCE -ErrorAction SilentlyContinue }
+          if ($total -ne @($discovery.tests).Count) { throw 'Common module coverage incomplete' }
+          Write-Output "Complete native discovery/result count: $total; zero skipped"
+          # Discovery JSON contains file locations; do not print/upload it.
           @'
-          Existing targeted Windows shared classes passed on SDK10.0.401/runtime10.0.15.
+          All discovered common classes plus Windows harden class passed on SDK10.0.401/runtime10.0.15.
           FakeSecretBackend remains enabled by the existing module initializer.
           This is not native DPAPI, elevated ACL, installer, GUI, DPI or VPN acceptance.
           '@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

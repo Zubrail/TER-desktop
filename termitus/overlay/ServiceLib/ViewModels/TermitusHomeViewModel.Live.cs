@@ -117,6 +117,7 @@ public partial class TermitusHomeViewModel
     private async Task SetProtocolAsync(string p)
     {
         p = p is "tcp" or "udp" ? p : "auto";
+        InvalidateAutoHealth();
         TermitusSettings.Protocol = p;
         OnUi(() =>
         {
@@ -215,20 +216,28 @@ public partial class TermitusHomeViewModel
             _lastPing = DateTime.UtcNow;
             _ = Task.Run(async () =>
             {
+                if (!await _tunnelProbeGate.WaitAsync(0)) { Volatile.Write(ref _pingRunning, 0); return; }
+                var id = _config.IndexId;
+                var generation = CoreManager.Instance.TermitusCoreRunFor(id);
                 try
                 {
                     var ms = await TermitusLive.PingThroughTunnelAsync(
                         AppManager.Instance.GetLocalPort(EInboundProtocol.socks),
                         _config.SpeedTestItem?.SpeedPingTestUrl ?? Global.SpeedPingTestUrls.First(),
                         CancellationToken.None);
+                    if (!_connected || _config.IndexId != id || generation == null
+                        || !CoreManager.Instance.TermitusCoreRunMatches(id, generation.Value)) return;
                     OnUi(() =>
                     {
+                        if (!_connected || _config.IndexId != id
+                            || !CoreManager.Instance.TermitusCoreRunMatches(id, generation.Value)) return;
                         LivePingText = ms > 0 ? $"{ms} {Loc.MsUnit}" : "—";
                         SetPingClass(ms);
                     });
                 }
                 finally
                 {
+                    _tunnelProbeGate.Release();
                     Volatile.Write(ref _pingRunning, 0);
                 }
             });

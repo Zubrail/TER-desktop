@@ -23,3 +23,14 @@ Review found an actual regression: RefreshStateAsync lost the only calls that st
 ## Reproduce and rollback
 
 Existing apply-changes.sh, .NET10 and normal packaging scripts. Build serially (-m:1, shared compiler disabled): earlier parallel build failed MSB4166 under resource pressure. Runtime tours require audited Debug-only TER_TEST_INSTANCE/NO_OPEN in separate portable directory with synthetic data. Release ignores these hooks; do not assume isolation. Windows needs native VM acceptance after resource coordination. Existing installed/released version remains rollback; never reset/delete prior worktrees.
+
+## 7 December 2026 — bounded Auto health candidate (unreleased)
+
+Existing GuardTick, rather than UI visibility, drives a30s monotonic Auto-only active-core observation. Two fixed independent HTTPS204 controls must both fail twice, with a5s confirmation gap, before using existing bounded Recover/retest rules. One available endpoint, idle throughput or healthy latency changes cannot trigger this new recovery. Normal/manual routes and all selectable profiles remain; no quality-ranking or bandwidth-based switching was added.
+
+`TermitusAutoTunnelHealth` owns only cadence/confirmation/cancellable in-flight identity. `TermitusHomeViewModel.AutoHealth` binds this to actual selected core generation and existing session/account/network/busy gates. Existing live/startup/guard probes share a local semaphore. Disconnect clears requested-connected state before its asynchronous stop, and pending Auto results/recovery revalidate identity after awaits. See LESSONS7December for tests, initial fixture failures and exact native limitations. Existing release remains rollback; this source was not packaged, installed or published.
+
+
+### 8 December — optional idle Auto pressure source candidate
+
+New isolated source combines caption-truth and steady-health candidates without changing installed builds. Optional authenticated /auto-hints binds fresh backend pressure to exact public XHTTP/TLS paths; it can choose a confirmed normal candidate over an elevated RTT baseline only at explicit idle Auto Connect/retest. Unknown is not free, manual/approved handover/live sessions remain authoritative. No new polling loop, service, normal-pressure sharding or seamless live-core switching is implemented. See LESSONS 8 December for contract and exact host checks; native Mac/Windows release acceptance remains open.

@@ -202,7 +202,7 @@ public sealed partial class TermitusLocale
                                     "Russian sites go direct · change in settings");
 
     // Location row
-    public string Auto => S("Авто · самый быстрый", "Auto · fastest");
+    public string Auto => S("Авто", "Auto");
     public string LocationAuto => S("Авто", "Auto");
     public string ChosenByYou => S("Выбрано вами", "Your choice");
 
@@ -211,7 +211,8 @@ public sealed partial class TermitusLocale
     public string PickerHint => S("Мы сами выберем лучший способ подключения в каждой стране",
                                   "We pick the best way to connect in every country");
     public string AutoTitle => S("Авто", "Auto");
-    public string AutoCaption => S("Самая быстрая из доступных сейчас", "Fastest one available right now");
+    public string AutoCaption => S("Выбор рабочего сервера", "Choose an available server");
+    public string ProbeLatency(int ms) => S($"проверка: {Ms(ms)}", $"probe: {Ms(ms)}");
     public string AutoNow(string title) => S($"Сейчас: {title}", $"Now: {title}");
     public string RussiaCaption => S("Только по вашему выбору — «Авто» её не выбирает", "Only if you pick it — Auto never uses it");
     public string NotResponding => S("Сейчас не отвечает", "Not responding right now");

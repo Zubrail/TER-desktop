@@ -141,6 +141,9 @@ public sealed class TermitusReconnectPolicy
         }
     }
 
+    /// <summary>Withdraw only a discarded caller's observation; keep budgets and loud-state history.</summary>
+    public void CancelPendingProbe() => _probeFailed = false;
+
     public TermitusGuardDecision Next(bool coreAlive, bool networkUp, DateTime now)
     {
         _deadTicks = coreAlive ? 0 : _deadTicks + 1;
@@ -337,6 +340,42 @@ public static class TermitusNetwork
             Logging.SaveLog("TermitusNetwork", ex);
             return "?"; // unknown: treat as "up, unchanged"
         }
+    }
+
+    // Distinct operators, fixed HTTPS/204 paths. User ping configuration cannot turn one endpoint's block into an outage.
+    public static readonly IReadOnlyList<string> AutoHealthEndpoints =
+        ["https://www.gstatic.com/generate_204", "https://cp.cloudflare.com/generate_204"];
+
+    public static async Task<bool> ProbeIndependentThroughCoreAsync(int port, CancellationToken ct)
+        => await ProbeIndependentAsync((url, token) => ProbeStrictHeadAsync(port, url, token), ct);
+
+    public static async Task<bool> ProbeIndependentAsync(Func<string, CancellationToken, Task<bool>> probe, CancellationToken ct)
+    {
+        var first = await probe(AutoHealthEndpoints[0], ct);
+        ct.ThrowIfCancellationRequested();
+        if (first) return true;
+        return await probe(AutoHealthEndpoints[1], ct);
+    }
+
+    private static async Task<bool> ProbeStrictHeadAsync(int port, string url, CancellationToken ct)
+    {
+        if (port <= 0) return false;
+        try
+        {
+            using var handler = new SocketsHttpHandler
+            {
+                Proxy = TermitusLocalGuard.Proxy(port), UseProxy = true,
+                // Connect includes SOCKS negotiation and TLS, not just the loopback TCP socket.
+                // A short cap can reject a working strict-CA path before a response is possible.
+                AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(10),
+            };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) };
+            using var request = new HttpRequestMessage(HttpMethod.Head, url);
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            return response.StatusCode == HttpStatusCode.NoContent;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { return false; }
     }
 
     /// <summary>

@@ -565,6 +565,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
         OnUi(() =>
         {
+            AutoCaption = ResolveAutoCaption();
             HasSubscription = hasProfiles;
             ShowFirstRun = !hasProfiles;
             UpdateLocation(server);
@@ -761,7 +762,16 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             }
         }
 
+        // A replaced operation owns its own UI/busy state; a late hint must not clear it.
+        var pressureSelection = pendingTarget ? null : await ApplyIdleAutoPressureAsync();
+        if (pressureSelection != null)
+        {
+            server = await pressureSelection.ResolveAsync(id => AppManager.Instance.GetProfileItem(id));
+            if (server == null) return;
+        }
+
         var tun = await EnsureTunAsync();
+        if (pressureSelection?.OwnsStartup() == false) return;
         if (tun == TunResult.Exiting)
         {
             return; // restarting as administrator
@@ -790,17 +800,22 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             await RaiseCoreBlockedAsync(blocked);
             return;
         }
+        if (pressureSelection?.OwnsStartup() == false) return;
         await _main.Reload();
+        if (pressureSelection?.OwnsStartup() == false) return;
         if (await TunFallbackIfCancelledAsync())
         {
             tunSkipped = true; // the Mac authorization dialog was closed while the core started
         }
 
+        if (pressureSelection?.OwnsStartup() == false) return;
         var startedId = server!.IndexId;
         var core = CoreManager.Instance;
         var startupConfirmed = await TermitusConnectionStartup.ConfirmAsync(
             () => core.TermitusCoreRunFor(startedId), ProbeTunnelAsync,
-            generation => _config.IndexId == startedId && core.TermitusCoreRunMatches(startedId, generation));
+            generation => pressureSelection?.OwnsStartup() != false
+                && _config.IndexId == startedId && core.TermitusCoreRunMatches(startedId, generation));
+        if (pressureSelection?.OwnsStartup() == false) return;
         if (!startupConfirmed) SetNoConnectionState(); // No intermediate healthy render when busy is released.
         _connected = true;
         _connectedAt = DateTime.Now;
@@ -831,6 +846,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             // Present the in-progress state without delaying core cleanup on
             // account refresh/network I/O from RefreshStateAsync.
             ResetGuard();
+            _connected = false; // Invalidate awaited health/recovery before the asynchronous stop.
             PublishSysProxy(ESysProxyType.ForcedClear);
             await CoreManager.Instance.CoreStop();
             _connected = false;
@@ -848,7 +864,12 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     /// in the server list) over every imported server; results land in _delays.
     /// </summary>
     private async Task TestAllAsync()
-        => await _autoProbeFreshness.RefreshAsync(TestAllCoreAsync, _delays.Clear);
+    {
+        Interlocked.Increment(ref _testAllRunning);
+        _autoHealth.Invalidate();
+        try { await _autoProbeFreshness.RefreshAsync(TestAllCoreAsync, _delays.Clear); }
+        finally { Interlocked.Decrement(ref _testAllRunning); }
+    }
 
     private async Task<bool> TestAllCoreAsync()
     {
@@ -906,7 +927,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     /// foreign location, never Russia) the default. Returns it, or
     /// null when nothing in that choice answered.
     /// </summary>
-    private async Task<ProfileItem?> ApplyChoiceAsync()
+    private async Task<ProfileItem?> ApplyChoiceAsync(Func<bool>? stillCurrent = null)
     {
         if (_locations.Count == 0)
         {
@@ -916,6 +937,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 .Select(p => (p.IndexId, (string?)p.Remarks)));
             NoteTransportKinds(profiles);
         }
+        if (stillCurrent?.Invoke() == false) return null;
         var best = TermitusLocations.Pick(_choice, _locations, _delays, PreferredTransport());
         Logging.SaveLog($"{_tag}: choice='{_choice}' -> {best}");
         if (best.IsNullOrEmpty())
@@ -936,6 +958,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
     private void ResetGuard()
     {
+        InvalidateAutoHealth();
         _policy.Reset();
         _interrupted = false;
         _noConn = false;
@@ -1028,6 +1051,8 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             }
 
             var decision = _policy.Next(alive, TermitusNetwork.IsUp(fingerprint), now);
+            if (decision.Action == TermitusGuardAction.None && alive)
+                await CheckAutoHealthAsync(fingerprint);
             switch (decision.Action)
             {
                 case TermitusGuardAction.Recover:
@@ -1059,16 +1084,19 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
     private IReadOnlyList<string>? _coreBlockedFiles;
 
-    private async Task RecoverAsync(TermitusGuardDecision d)
+    private async Task RecoverAsync(TermitusGuardDecision d, Func<bool>? stillCurrent = null)
     {
+        if (stillCurrent?.Invoke() == false) return;
         // 0.6.5 Windows: the core died because its file is gone (antivirus) -> say so instead of retrying in vain
         if (TermitusCoreFiles.MissingOnWindows(_config.TunModeItem?.EnableTun == true) is { Count: > 0 } gone)
         {
+            if (stillCurrent?.Invoke() == false) return;
             _coreBlockedFiles = gone;
             await GiveUpAsync(new(TermitusGuardAction.GiveUp, TermitusTrigger.CoreDied, _policy.Attempts, false));
             _coreBlockedFiles = null;
             return;
         }
+        if (stillCurrent?.Invoke() == false) return;
         _recovering = true;
         Logging.SaveLog($"{_tag}: guard {d.Trigger} attempt {d.Attempt} repick={d.Repick}");
         TermitusErrorLog.Add(d.Trigger switch
@@ -1100,23 +1128,32 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 // Same choice rules as Connect: chosen location's fastest transport,
                 // or Auto = fastest foreign location, never Russia.
                 await TestAllAsync();
-                var picked = await ApplyChoiceAsync(); // null = nothing answered: keep the current server
+                if (stillCurrent?.Invoke() == false) return;
+                var picked = await ApplyChoiceAsync(stillCurrent);
+                if (stillCurrent?.Invoke() == false) return;
                 // The server that just failed through the live tunnel is still "the best" -> take the next working one
                 // (always on fix 3; on fix 2 only when its own test did not answer either).
                 var stillBest = picked == null || picked.IndexId == before;
                 var answers = before.IsNotEmpty() && _delays.TryGetValue(before, out var ms) && ms > 0;
                 if (stillBest && (!answers || d.Attempt >= 3) && PickAnotherServer(before) is { } other)
                 {
+                    if (stillCurrent?.Invoke() == false) return;
                     await ConfigHandler.SetDefaultServerIndex(_config, other);
                 }
             }
 
+            if (stillCurrent?.Invoke() == false) return;
             await _main.Reload();
-            await Task.Delay(500);
-            if (!_connected)
+            if (stillCurrent?.Invoke() == false)
             {
-                // The user pressed "Disconnect" while we were reconnecting: honour it.
-                await CoreManager.Instance.CoreStop();
+                if (!_connected) await CoreManager.Instance.CoreStop();
+                return;
+            }
+            await Task.Delay(500);
+            if (!_connected || stillCurrent?.Invoke() == false)
+            {
+                // Stop only for an actual user disconnect, never a later manual selection's replacement core.
+                if (!_connected) await CoreManager.Instance.CoreStop();
                 return;
             }
 
@@ -1125,8 +1162,10 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             {
                 // After a network change / wake the core can be alive but useless (server not
                 // reachable from the new network): check that something passes through.
-                ok = await ProbeTunnelAsync();
-                _policy.ReportProbe(ok);
+                ok = stillCurrent == null ? await ProbeTunnelAsync() : await ProbeAutoRecoveryAsync();
+                if (stillCurrent?.Invoke() == false) return;
+                // Auto steady-state requires another confirmed pair after failure, not an unguarded next-tick retry.
+                if (stillCurrent == null || ok) _policy.ReportProbe(ok);
             }
             Logging.SaveLog($"{_tag}: guard attempt {d.Attempt} -> {(ok ? "ok" : "failed")} in {watch.ElapsedMilliseconds} ms");
 
@@ -1187,20 +1226,25 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     /// <summary>Two tries 1.5 s apart (right after wake DNS / routes may need a moment) through the local core.</summary>
     private async Task<bool> ProbeTunnelAsync()
     {
-        var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
-        var url = _config.SpeedTestItem?.SpeedPingTestUrl ?? Global.SpeedPingTestUrls.First();
-        for (var i = 0; i < 2; i++)
+        await _tunnelProbeGate.WaitAsync();
+        try
         {
-            if (await TermitusNetwork.ProbeThroughCoreAsync(port, url, TimeSpan.FromSeconds(5)))
+            var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
+            var url = _config.SpeedTestItem?.SpeedPingTestUrl ?? Global.SpeedPingTestUrls.First();
+            for (var i = 0; i < 2; i++)
             {
-                return true;
+                if (await TermitusNetwork.ProbeThroughCoreAsync(port, url, TimeSpan.FromSeconds(5)))
+                {
+                    return true;
+                }
+                if (i == 0)
+                {
+                    await Task.Delay(1500);
+                }
             }
-            if (i == 0)
-            {
-                await Task.Delay(1500);
-            }
+            return false;
         }
-        return false;
+        finally { _tunnelProbeGate.Release(); }
     }
 
     /// <summary>The fastest server that answered its last test, not the failed one; another country first, Russia last.</summary>
@@ -2383,6 +2427,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     private async Task RefreshServerListAsync()
     {
         if (_busy || IsTesting || _loggingOut || Interlocked.Exchange(ref _serverRefreshRunning, 1) != 0) return;
+        InvalidateAutoHealth();
         OnUi(() => { IsServerRefreshing = true; ServerRefreshStatus = Loc.ServerListRefreshing; });
         try
         {
@@ -2426,6 +2471,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         {
             return;
         }
+        InvalidateAutoHealth();
         OnUi(() => IsTesting = true);
         try
         {
@@ -2435,6 +2481,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             if (!_connected)
             {
                 await ApplyChoiceAsync();
+                await ApplyIdleAutoPressureAsync();
             }
         }
         finally
@@ -2451,6 +2498,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         {
             return;
         }
+        InvalidateAutoHealth();
         _choice = key ?? TermitusLocations.AutoKey;
         TermitusLocations.SaveChoice(_choice);
         OnUi(() =>
@@ -2526,18 +2574,27 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 x.l.Key == _choice))
             .ToList();
 
-        var autoServer = TermitusLocations.Pick(TermitusLocations.AutoKey, _locations, _delays, PreferredTransport());
-        var autoLoc = autoServer == null ? null : _locations.FirstOrDefault(l => l.IndexIds.Contains(autoServer));
-        var autoCaption = autoLoc == null ? Loc.AutoCaption : Loc.AutoNow(TermitusLocations.DisplayParts(autoLoc.Title).Name);
-
         OnUi(() =>
         {
             // In place: unchanged rows keep their controls (was Clear()+Add() = every row rebuilt).
             TermitusCollections.Sync(Locations, rows, r => r.Key, d => d.Key, d => new TermitusLocationRow(d), (r, d) => r.Update(d));
             FilterServerRows();
-            AutoCaption = autoCaption;
+            AutoCaption = ResolveAutoCaption();
             IsAutoChoice = _choice == TermitusLocations.AutoKey;
         });
+    }
+
+    private string ResolveAutoCaption()
+    {
+        var core = CoreManager.Instance;
+        // Selection is not proof: queued/failed reload can leave another core alive.
+        var running = _locations.SelectMany(l => l.IndexIds)
+            .FirstOrDefault(id => core.TermitusCoreRunFor(id) != null);
+        var active = _connected || core.TermitusCoreAlive() == true;
+        var candidate = TermitusLocations.Pick(TermitusLocations.AutoKey, _locations, _delays, PreferredTransport());
+        var index = TermitusLocations.AutoCaptionIndex(active, IsConnecting || IsDisconnecting, running, candidate);
+        var location = index == null ? null : _locations.FirstOrDefault(l => l.IndexIds.Contains(index));
+        return location == null ? Loc.AutoCaption : Loc.AutoNow(TermitusLocations.DisplayParts(location.Title).Name);
     }
 
     #endregion Location picker
@@ -2573,7 +2630,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         HasLocationBadge = LocationBadge.Length > 0;
         var head = auto ? Loc.Auto : Loc.ChosenByYou;
         LocationDetail = _delays.TryGetValue(server.IndexId, out var ms) && ms > 0
-            ? $"{head} · {Loc.Ms(ms)}"
+            ? $"{head} · {Loc.ProbeLatency(ms)}"
             : head;
     }
 
@@ -2646,6 +2703,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
     private void SetBusy(bool busy)
     {
+        if (busy) InvalidateAutoHealth();
         _busy = busy;
         OnUi(() => IsBusy = busy);
     }

@@ -18,6 +18,10 @@ public static class TermitusLocations
 
     public sealed record Location(string Key, string Title, bool IsRussia, IReadOnlyList<string> IndexIds);
 
+    // Presentation only: a tested candidate must never impersonate a live connection.
+    public static string? AutoCaptionIndex(bool connected, bool transitioning, string? runningIndex, string? candidate)
+        => transitioning ? null : connected ? runningIndex : candidate;
+
     public static string KeyOf(string? remarks)
     {
         var r = (remarks ?? string.Empty).Trim();
@@ -159,6 +163,25 @@ public static class TermitusLocations
 
         // 0.5: Auto never picks a Russian node (they are not a way out); only by hand.
         return Fastest(locations.Where(l => !l.IsRussia));
+    }
+
+    /// <summary>Pressure can adjust idle Auto only inside a bounded RTT neighborhood.</summary>
+    public static string? Pick(string choice, IReadOnlyList<Location> locations, IReadOnlyDictionary<string, int> delays,
+        Func<string, bool>? preferred, IReadOnlyDictionary<string, int>? penalties)
+    {
+        var original = Pick(choice, locations, delays, preferred);
+        if (choice != AutoKey || original == null || penalties == null
+            || !penalties.TryGetValue(original, out var baselinePressure) || baselinePressure != 50) return original;
+        var candidates = locations.Where(l => !l.IsRussia).SelectMany(l => l.IndexIds)
+            .Where(id => delays.TryGetValue(id, out var ms) && ms > 0).ToList();
+        if (preferred != null && candidates.Any(preferred)) candidates = candidates.Where(preferred).ToList();
+        var fastest = candidates.Min(id => delays[id]);
+        var margin = Math.Max(50.0, fastest * .25);
+        // Unknown is not free: only an explicit normal observation can replace an elevated baseline.
+        return candidates.Where(id => delays[id] <= fastest + margin
+                && penalties.TryGetValue(id, out var penalty) && penalty == 0
+                && (long)delays[id] < (long)delays[original] + 50)
+            .OrderBy(id => delays[id]).FirstOrDefault() ?? original;
     }
 
     public static string LoadChoice()

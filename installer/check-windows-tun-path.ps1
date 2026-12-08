@@ -122,6 +122,13 @@ function Stop-VerifiedHandle([Diagnostics.Process]$process) {
     try { $process.Kill() } catch { if (!$process.HasExited) { throw } }
     Check ($process.WaitForExit(10000)) 'Owned core did not exit'
 }
+function Owned-Record($process) {
+    try {
+        $null=$process.Handle
+        Check ($process.Path -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe'))) 'Unexpected Auto core image'
+        return [pscustomobject]@{pid=$process.Id;path=$process.Path;ticks=$process.StartTime.ToUniversalTime().Ticks}
+    } finally { $process.Dispose() }
+}
 function Stop-Fixture {
     if (!$script:ownsFixtureScope) { return }
     $pinned=[Collections.Generic.List[Diagnostics.Process]]::new()
@@ -487,6 +494,93 @@ try {
         $gui.direct_after=Http-Probe;$gui.dns_after=Dns-Probe
         Check ($gui.direct_after.exit -eq 0 -and $gui.direct_after.result -eq '204|0' -and $gui.dns_after.ok) 'GUI Disconnect did not restore direct HTTPS/DNS'
         $gui.state='passed';$gui.reason='normal_GUI_ON_OFF';$gui.verified=$true
+
+        # A separate ordinary Auto session: no hooks, new endpoint, or owner profile.
+        $autoBaselineRoute=@($offRoute | Select-Object DestinationPrefix,InterfaceIndex)
+        $choiceFile=Join-Path $fixtureProfile 'guiConfigs\ter-location.txt'
+        Check (!(Test-Path -LiteralPath $choiceFile) -or [string]::IsNullOrWhiteSpace([IO.File]::ReadAllText($choiceFile))) 'Fixture is not explicit default Auto'
+        $auto=[ordered]@{state='running';default_auto_verified=$true;healthy_hidden_seconds=120;failure_wait_limit_seconds=100;off_observation_seconds=45}
+        $result.auto_health_gui=$auto
+        $onAgain=Use-ConnectionButton 'Disconnected' $true
+        Check ($onAgain.state -eq 'invoked') 'Auto second Connect unavailable'
+        $until=[DateTime]::UtcNow.AddSeconds(50)
+        do {
+            Start-Sleep -Milliseconds 500
+            $autoConnected=Use-ConnectionButton 'Connected' $false
+            $autoCores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
+        } while (($autoConnected.state -ne 'observed' -or $autoCores.Count -ne 2) -and [DateTime]::UtcNow -lt $until)
+        Check ($autoConnected.state -eq 'observed' -and $autoCores.Count -eq 2) 'Auto second Connect failed'
+        $autoGeneration=@($autoCores | ForEach-Object { $r=Owned-Record (Get-Process -Id $_.ProcessId);$script:owned+=$r; "$($r.pid)|$($r.ticks)" } | Sort-Object)
+        $window=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]::new($app.MainWindowHandle))
+        $windowPattern=$null
+        Check ($window.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern,[ref]$windowPattern)) 'Own window minimize pattern unavailable'
+        $windowPattern.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Minimized)
+        Check ($windowPattern.Current.WindowVisualState -eq [System.Windows.Automation.WindowVisualState]::Minimized) 'Own Auto window did not minimize'
+        Start-Sleep -Seconds 120
+        $app.Refresh();Check (!$app.HasExited) 'Hidden healthy Auto app exited'
+        $healthyGeneration=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) } | ForEach-Object { $r=Owned-Record (Get-Process -Id $_.ProcessId); "$($r.pid)|$($r.ticks)" } | Sort-Object)
+        Check (($autoGeneration -join ';') -eq ($healthyGeneration -join ';')) 'Healthy hidden Auto changed core generation'
+        $auto.healthy_hidden_https=Http-Probe
+        Check ($auto.healthy_hidden_https.exit -eq 0 -and $auto.healthy_hidden_https.result -eq '204|0') 'Hidden Auto healthy HTTPS failed'
+        $auto.healthy_hidden_same_generation=$true
+        # Only the existing separately owned local SOCKS fixture server is stopped.
+        $fixtureHandle=Get-Process -Id $fixtureServer.pid -ErrorAction Stop
+        try { $null=$fixtureHandle.Handle;Assert-OwnedIdentity $fixtureHandle $fixtureServer;Stop-VerifiedHandle $fixtureHandle } finally { $fixtureHandle.Dispose() }
+        $auto.owned_downstream_stopped=$true
+        $until=[DateTime]::UtcNow.AddSeconds(100);$recovered=$false
+        do {
+            Start-Sleep -Seconds 1
+            $afterCores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
+            if ($afterCores.Count -eq 2) {
+                $records=@($afterCores | ForEach-Object { Owned-Record (Get-Process -Id $_.ProcessId) })
+                $afterGeneration=@($records | ForEach-Object { "$($_.pid)|$($_.ticks)" } | Sort-Object)
+                if (($afterGeneration -join ';') -ne ($autoGeneration -join ';')) {
+                    $script:owned+=$records
+                    $recovered=$true
+                }
+            }
+        } while (!$recovered -and [DateTime]::UtcNow -lt $until)
+        Check $recovered 'Auto did not attempt bounded recovery after owned downstream loss'
+        $auto.failure_recovery_generation_observed=$true
+        # NoConnection's main button means Retry, not Disconnect. Restore ONLY
+        # the same owned server, then require healthy Connected before ordinary OFF.
+        $serverProcess=Start-Process -FilePath $originalXray[0].FullName -ArgumentList @('run','-c',('"'+$serverConfig+'"')) -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $stage 'gui-server-restored.stderr') -RedirectStandardOutput (Join-Path $stage 'gui-server-restored.stdout')
+        $fixtureServer=@{pid=$serverProcess.Id;path=$originalXray[0].FullName;ticks=$serverProcess.StartTime.ToUniversalTime().Ticks}
+        $readyUntil=[DateTime]::UtcNow.AddSeconds(10)
+        do { $probe=Head-Probe 'gstatic' $serverPort;if (!(Head-Ok $probe)) { Start-Sleep -Milliseconds 300 } } while (!(Head-Ok $probe) -and [DateTime]::UtcNow -lt $readyUntil)
+        Check (Head-Ok $probe) 'Restored owned SOCKS server not healthy'
+        $auto.same_owned_downstream_restored=$true
+        $windowPattern.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal)
+        $healthyUntil=[DateTime]::UtcNow.AddSeconds(80)
+        do {
+            $healthyProbe=Http-Probe
+            $healthyState=Use-ConnectionButton 'Connected' $false
+            if ($healthyProbe.exit -eq 0 -and $healthyProbe.result -eq '204|0' -and $healthyState.state -eq 'observed') { break }
+            Start-Sleep -Seconds 1
+        } while ([DateTime]::UtcNow -lt $healthyUntil)
+        Check ($healthyProbe.exit -eq 0 -and $healthyProbe.result -eq '204|0' -and $healthyState.state -eq 'observed') 'Restored Auto tunnel not healthy before OFF'
+        $auto.off_after_recovered_healthy=$true
+        $windowPattern.SetWindowVisualState([System.Windows.Automation.WindowVisualState]::Normal)
+        $until=[DateTime]::UtcNow.AddSeconds(20)
+        do { $readyOff=Use-ConnectionButton 'Connected' $false;if ($readyOff.state -ne 'observed') { Start-Sleep -Milliseconds 500 } } while ($readyOff.state -ne 'observed' -and [DateTime]::UtcNow -lt $until)
+        Check ($readyOff.state -eq 'observed') 'Auto recovery did not expose ordinary Disconnect'
+        Check ((Use-ConnectionButton 'Connected' $true).state -eq 'invoked') 'Auto ordinary Disconnect failed'
+        $until=[DateTime]::UtcNow.AddSeconds(45)
+        do {
+            Start-Sleep -Seconds 1
+            $remaining=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
+            if ([DateTime]::UtcNow -lt $until.AddSeconds(-35)) { continue } # Allow ordinary bounded CoreStop cleanup.
+            Check ($remaining.Count -eq 0) 'Auto resurrected a core after ordinary Disconnect'
+        } while ([DateTime]::UtcNow -lt $until)
+        # A dormant owned adapter may remain; capture routes must be gone.
+        foreach ($id in $adapterIds) { Check (!(@(Get-NetRoute -InterfaceIndex $id -ErrorAction SilentlyContinue | Where-Object DestinationPrefix -in @('0.0.0.0/0','0.0.0.0/1','128.0.0.0/1','::/0','::/1','8000::/1'))).Count) 'Auto Disconnect left capture routes' }
+        $autoOffRoute=@(Find-NetRoute -RemoteIPAddress $publicIp | Where-Object DestinationPrefix | Select-Object DestinationPrefix,InterfaceIndex)
+        Check ((ConvertTo-Json $autoBaselineRoute -Compress) -eq (ConvertTo-Json $autoOffRoute -Compress)) 'Auto Disconnect changed original route'
+        $autoOffProxy=Get-ItemProperty $proxyPath | Select-Object ProxyEnable,ProxyServer,ProxyOverride,AutoConfigURL
+        Check ((ConvertTo-Json $proxyBefore -Compress) -eq (ConvertTo-Json $autoOffProxy -Compress)) 'Auto Disconnect changed proxy baseline'
+        $autoOffDns=@(Get-DnsClientServerAddress | Where-Object ServerAddresses | ForEach-Object {"$($_.InterfaceIndex)|$($_.AddressFamily)|$($_.ServerAddresses -join ',')"} | Sort-Object)
+        Check (($dnsBefore -join ';') -eq ($autoOffDns -join ';')) 'Auto Disconnect changed DNS baseline'
+        $auto.no_resurrection_after_disconnect=$true;$auto.state='passed'
     } else { $gui.reason=[string]$off.reason }
 
 } finally {
