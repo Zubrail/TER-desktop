@@ -511,6 +511,9 @@ try {
         } while (($autoConnected.state -ne 'observed' -or $autoCores.Count -ne 2) -and [DateTime]::UtcNow -lt $until)
         Check ($autoConnected.state -eq 'observed' -and $autoCores.Count -eq 2) 'Auto second Connect failed'
         $autoGeneration=@($autoCores | ForEach-Object { $r=Owned-Record (Get-Process -Id $_.ProcessId);$script:owned+=$r; "$($r.pid)|$($r.ticks)" } | Sort-Object)
+        # Use-ConnectionButton loads these inside its job; the parent has a separate type table.
+        Add-Type -AssemblyName UIAutomationClient
+        Add-Type -AssemblyName UIAutomationTypes
         $window=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]::new($app.MainWindowHandle))
         $windowPattern=$null
         Check ($window.TryGetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern,[ref]$windowPattern)) 'Own window minimize pattern unavailable'
