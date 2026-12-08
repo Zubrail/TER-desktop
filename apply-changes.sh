@@ -661,3 +661,6 @@ if '// TER: preserve working subscription' not in s:
 ''' + s[b:]
 p.write_text(s)
 PY
+
+# Preserve confirmed HTTP RTT samples; custom URL successful responses stay supported.
+patch_once "$ROOT/ServiceLib/Handler/ConnectionHandler.cs" 'TermitusRealPing.MeasureAsync' 's{(public static async Task<int> GetRealPingTime\(IWebProxy\? webProxy, CancellationToken cancellationToken = default\)\n    \{).*?(\n    \}\n\n    /// <summary>)}{$1\n        return await ServiceLib.Services.TermitusRealPing.MeasureAsync(AppManager.Instance.Config.SpeedTestItem.SpeedPingTestUrl, webProxy, cancellationToken);$2}s' "ConnectionHandler: confirmed HTTP RTT samples"

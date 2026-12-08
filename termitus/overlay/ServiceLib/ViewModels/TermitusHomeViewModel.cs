@@ -712,6 +712,10 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
         SetBusy(true);
         ResetGuard();
+        var connectEpoch = Interlocked.Read(ref _autoHealthEpoch);
+        var connectChoice = _choice;
+        bool MeasurementOwner() => Interlocked.Read(ref _autoHealthEpoch) == connectEpoch && _choice == connectChoice
+            && _busy && !_connected && !_loggingOut && !_recovering;
         OnUi(() =>
         {
             ShowConnError = false;
@@ -730,6 +734,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         var pendingTarget = server != null && pending != null && target != null && target.Id == server.Subid
             && pending.TrialIdentity == TermitusHandoverStore.Identity(TermitusSettings.TrialCode);
         var selectedAnswered = server != null && _delays.TryGetValue(server.IndexId, out var ms) && ms > 0;
+        if (selectedAnswered && !await ProbeStillOwnsAsync(server!, _probeSnapshot)) selectedAnswered = false;
         if (_autoProbeFreshness.NeedsRefresh(_choice == TermitusLocations.AutoKey, pendingTarget, selectedAnswered))
         {
             OnUi(() => StatusText = Loc.FindingBestServer);
@@ -762,6 +767,8 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             }
         }
 
+        var measuredForConnect = _probeSnapshot;
+
         // A replaced operation owns its own UI/busy state; a late hint must not clear it.
         var pressureSelection = pendingTarget ? null : await ApplyIdleAutoPressureAsync();
         if (pressureSelection != null)
@@ -770,6 +777,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             if (server == null) return;
         }
 
+        if (!await RequireMeasuredAsync(server, measuredForConnect, MeasurementOwner)) return;
         var tun = await EnsureTunAsync();
         if (pressureSelection?.OwnsStartup() == false) return;
         if (tun == TunResult.Exiting)
@@ -801,6 +809,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             return;
         }
         if (pressureSelection?.OwnsStartup() == false) return;
+        if (!await RequireMeasuredAsync(server, measuredForConnect, MeasurementOwner)) return;
         await _main.Reload();
         if (pressureSelection?.OwnsStartup() == false) return;
         if (await TunFallbackIfCancelledAsync())
@@ -871,12 +880,60 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         finally { Interlocked.Decrement(ref _testAllRunning); }
     }
 
+    private readonly TermitusProbeOutcomes _probeOutcomes = new();
+    private long _probeEpoch;
+    private TermitusProbeSnapshot? _probeSnapshot;
+    private long _probeSnapshotEpoch;
+    private string ProbePolicy => System.Text.Json.JsonSerializer.Serialize(new { _config.SpeedTestItem, _config.CoreTypeItem });
+
+    private async Task<bool> ProbeProfileStillOwnsAsync(ProfileItem profile, TermitusProbeSnapshot? measured)
+    {
+        bool Owner() => measured != null && ReferenceEquals(measured, _probeSnapshot)
+            && _probeSnapshotEpoch == Volatile.Read(ref _probeEpoch) && measured.MatchesPolicy(ProbePolicy);
+        if (!Owner() || !measured!.Contains(profile)) return false;
+        var current = await AppManager.Instance.GetProfileItem(profile.IndexId);
+        if (!Owner() || current == null || !measured.Contains(current)) return false;
+        var feed = current.Subid.IsNotEmpty() ? await AppManager.Instance.GetSubItem(current.Subid) : null;
+        return Owner() && measured.MatchesFeed(current.Subid, feed);
+    }
+
+    private async Task<bool> ProbeStillOwnsAsync(ProfileItem profile, TermitusProbeSnapshot? measured)
+    {
+        if (!await ProbeProfileStillOwnsAsync(profile, measured)) return false;
+        var all = (await AppManager.Instance.ProfileItems("") ?? []).Where(p => p.ConfigType != EConfigType.Custom);
+        var feeds = await AppManager.Instance.SubItems();
+        return ReferenceEquals(measured, _probeSnapshot) && _probeSnapshotEpoch == Volatile.Read(ref _probeEpoch)
+            && measured!.Matches(new TermitusProbeSnapshot(all, feeds, ProbePolicy));
+    }
+
+    private async Task<bool> RequireMeasuredAsync(ProfileItem? profile, TermitusProbeSnapshot? measured, Func<bool> current)
+    {
+        if (!current()) return false;
+        var measuredCurrent = profile != null && await ProbeStillOwnsAsync(profile, measured);
+        if (!current()) return false;
+        if (measuredCurrent) return true;
+        await TermitusProbeOutcomes.PostIfCurrentAsync(current, () => {
+            IsConnecting = false; StatusText = Loc.TapToConnect; SubStatusText = Loc.ProbeUnknown;
+            SetBusy(false);
+            return Task.CompletedTask;
+        }, action => RxSchedulers.MainThreadScheduler.Schedule(action));
+        return false;
+    }
+
     private async Task<bool> TestAllCoreAsync()
     {
+        var probeEpoch = Interlocked.Increment(ref _probeEpoch);
+        var probeConfig = JsonUtils.DeepCopy(_config)!;
+        var policy = System.Text.Json.JsonSerializer.Serialize(new { probeConfig.SpeedTestItem, probeConfig.CoreTypeItem });
         var profiles = await AppManager.Instance.ProfileItems("") ?? [];
-        profiles = profiles.Where(p => p.ConfigType != EConfigType.Custom).ToList();
+        profiles = profiles.Where(p => p.ConfigType != EConfigType.Custom).Select(p => JsonUtils.DeepCopy(p)!).ToList();
         _locations = TermitusLocations.Group(profiles.Select(p => (p.IndexId, (string?)p.Remarks)));
         NoteTransportKinds(profiles);
+        var measured = new TermitusProbeSnapshot(profiles, await AppManager.Instance.SubItems(), policy);
+        _probeSnapshot = measured;
+        _probeSnapshotEpoch = probeEpoch;
+        _probeOutcomes.Begin(profiles.Select(p => p.IndexId));
+        var measuredProfiles = profiles.ToDictionary(p => p.IndexId);
         if (profiles.Count == 0)
         {
             return false;
@@ -890,12 +947,18 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             {
                 var kind = p.ConfigType == EConfigType.Hysteria2 ? TermitusProbeKind.Udp : TermitusProbeKind.Tcp;
                 _delays[p.IndexId] = TermitusConnCheck.ApplySpec(rules, TermitusLocations.KeyOf(p.Remarks), kind, 120);
+                _probeOutcomes.Record(p.IndexId, _delays[p.IndexId] > 0 ? TermitusProbeOutcome.Answered : TermitusProbeOutcome.NoResponse);
             }
             await Task.Delay(400);
-            return true;
+            return await ProbeStillOwnsAsync(profiles[0], measured);
         }
-        var service = new SpeedtestService(_config, async result =>
+        var service = new SpeedtestService(probeConfig, async result =>
         {
+            if (probeEpoch != Volatile.Read(ref _probeEpoch) || !measured.MatchesPolicy(ProbePolicy)) return;
+            if (result.IndexId.IsNotEmpty() && (!measuredProfiles.TryGetValue(result.IndexId, out var captured)
+                || !await ProbeProfileStillOwnsAsync(captured, measured))) return;
+            if (result.IndexId.IsNotEmpty() && result.ProbeOutcome is { } outcome)
+                _probeOutcomes.Record(result.IndexId, outcome);
             if (result.IndexId.IsNotEmpty() && int.TryParse(result.Delay, out var delay))
             {
                 _delays[result.IndexId] = delay;
@@ -903,10 +966,20 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             // Mirror results into the advanced server list.
             if (result.IndexId.IsNotEmpty())
             {
-                RxSchedulers.MainThreadScheduler.Schedule(() => _ = _main.ProfilesViewModel.SetSpeedTestResult(result));
+                await TermitusProbeOutcomes.PostIfCurrentAsync(
+                    () => probeEpoch == Volatile.Read(ref _probeEpoch) && measured.MatchesPolicy(ProbePolicy),
+                    async () => {
+                        if (measuredProfiles.TryGetValue(result.IndexId, out var captured)
+                            && await ProbeProfileStillOwnsAsync(captured, measured)
+                            && probeEpoch == Volatile.Read(ref _probeEpoch))
+                            await _main.ProfilesViewModel.SetSpeedTestResult(result);
+                    },
+                    action => RxSchedulers.MainThreadScheduler.Schedule(action));
             }
             await Task.CompletedTask;
-        });
+        }, useCapturedProfiles: true, ownedProfileCurrent: async profile =>
+            probeEpoch == Volatile.Read(ref _probeEpoch) && await ProbeProfileStillOwnsAsync(profile, measured)
+            && probeEpoch == Volatile.Read(ref _probeEpoch));
 
         try
         {
@@ -919,7 +992,10 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         }
 
         Logging.SaveLog($"{_tag}: real delay results {_delays.Count(kv => kv.Value > 0)}/{profiles.Count} ok");
-        return true;
+        var currentProfiles = (await AppManager.Instance.ProfileItems("") ?? []).Where(p => p.ConfigType != EConfigType.Custom);
+        var currentFeeds = await AppManager.Instance.SubItems();
+        return probeEpoch == Volatile.Read(ref _probeEpoch) && service.RunSucceeded && _probeOutcomes.Complete
+            && measured.Matches(new TermitusProbeSnapshot(currentProfiles, currentFeeds, ProbePolicy));
     }
 
     /// <summary>
@@ -2001,6 +2077,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             _supportRequestIdentity.Clear();
             TermitusLocations.ClearChoice();
             _choice = TermitusLocations.AutoKey;
+            Interlocked.Increment(ref _probeEpoch);
             _delays.Clear();
             _locations = [];
             lock (_chatLock)
@@ -2446,6 +2523,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 allSucceeded &= success;
             }
             _locations = [];
+            Interlocked.Increment(ref _probeEpoch);
             _delays.Clear(); // A newly imported profile must not inherit another profile's old ping.
             await BuildRowsAsync();
             await _main.ProfilesViewModel.RefreshSubscriptions();
@@ -2556,7 +2634,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 .Where(p => p.ConfigType != EConfigType.Custom)
                 .Select(p => (p.IndexId, (string?)p.Remarks)));
         }
-        var tested = !_delays.IsEmpty;
+        var tested = !_delays.IsEmpty || _probeOutcomes.Started;
         var rows = _locations
             .Select((l, i) => (l, i, ms: TermitusLocations.BestDelay(l, _delays)))
             // Answering foreign first (fastest on top), then Russia, then silent ones.
@@ -2567,7 +2645,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 TermitusLocations.DisplayParts(x.l.Title).Name,
                 TermitusLocations.DisplayParts(x.l.Title).Badge,
                 !tested ? (x.l.IsRussia ? Loc.RussiaCaption : string.Empty)
-                    : x.ms <= 0 ? Loc.NotResponding
+                    : x.ms <= 0 ? _probeOutcomes.Location(x.l.IndexIds) == TermitusProbeOutcome.NoResponse ? Loc.NotResponding : Loc.ProbeUnknown
                     : x.l.IsRussia ? Loc.RussiaCaption : string.Empty,
                 !tested ? string.Empty : x.ms > 0 ? Loc.Ms(x.ms) : "—",
                 tested ? x.ms : 0,

@@ -215,6 +215,7 @@ public sealed partial class TermitusLocale
     public string ProbeLatency(int ms) => S($"проверка: {Ms(ms)}", $"probe: {Ms(ms)}");
     public string AutoNow(string title) => S($"Сейчас: {title}", $"Now: {title}");
     public string RussiaCaption => S("Только по вашему выбору — «Авто» её не выбирает", "Only if you pick it — Auto never uses it");
+    public string ProbeUnknown => S("Проверка не завершена", "Check not completed");
     public string NotResponding => S("Сейчас не отвечает", "Not responding right now");
     public string LocationDown => S("Эта локация сейчас не отвечает — выберите другую или «Авто»",
                                     "This location is not responding — pick another one or Auto");
