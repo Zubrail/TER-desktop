@@ -49,6 +49,69 @@ function Invoke-OwnedNativeCheck([string]$fileName,[string]$arguments,[int]$time
         $process.Dispose()
     }
 }
+function Record-CoreSnapshotSkip($snapshot) {
+    # Only fixed categories, never process IDs, command lines or generated config names.
+    $kind=if ([string]$snapshot.CommandLine -match '(?i)configTest[0-9a-f]+[.]json') {'speedtest'} elseif ([string]$snapshot.CommandLine -match '(?i)configPre[.]json') {'tun'} elseif ([string]$snapshot.CommandLine -match '(?i)config[.]json') {'main'} else {'other'}
+    if (!$script:result.core_snapshot_skips) { $script:result.core_snapshot_skips=[ordered]@{total=0;speedtest=0;tun=0;main=0;other=0} }
+    $script:result.core_snapshot_skips.total++
+    $script:result.core_snapshot_skips[$kind]++
+}
+function Read-LiveCoreRecord($snapshot) {
+    $process=$null
+    try {
+        try { $process=[Diagnostics.Process]::GetProcessById([int]$snapshot.ProcessId) }
+        catch [ArgumentException] { Record-CoreSnapshotSkip $snapshot;return $null }
+        # Acquire this native handle before reading identity, without a second PID lookup.
+        try {
+            $null=$process.Handle
+            if ($process.HasExited) { Record-CoreSnapshotSkip $snapshot;return $null }
+            $path=$process.Path;$ticks=$process.StartTime.ToUniversalTime().Ticks
+        } catch {
+            if ($process.HasExited) { Record-CoreSnapshotSkip $snapshot;return $null }
+            throw
+        }
+        if ($process.HasExited) { Record-CoreSnapshotSkip $snapshot;return $null }
+        Check (![string]::IsNullOrWhiteSpace($path) -and $path -ceq [string]$snapshot.ExecutablePath) 'Live core snapshot identity changed or unreadable'
+        return [pscustomobject]@{pid=$process.Id;path=$path;ticks=$ticks}
+    } finally { if ($process) { $process.Dispose() } }
+}
+function Get-LiveAppCoreSnapshots {
+    foreach ($snapshot in @(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $script:app.Id -and $_.ExecutablePath -in @((Join-Path $script:protected 'xray.exe'),(Join-Path $script:protected 'sing-box.exe')) })) {
+        $record=Read-LiveCoreRecord $snapshot
+        if ($null -ne $record) {
+            # Keep the existing command-line/config assertions and count only observed live cores.
+            [pscustomobject]@{ProcessId=$record.pid;ExecutablePath=$record.path;CommandLine=$snapshot.CommandLine;TerOwnedRecord=$record}
+        }
+    }
+}
+function Test-StaleCoreSnapshotObservation([string]$nativeShell) {
+    $process=[Diagnostics.Process]::new()
+    try {
+        $process.StartInfo=[Diagnostics.ProcessStartInfo]::new($nativeShell,'-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 2"')
+        $process.StartInfo.UseShellExecute=$false;$process.StartInfo.CreateNoWindow=$true
+        Check ($process.Start()) 'Owned stale-snapshot process did not start'
+        $null=$process.Handle
+        if ($env:OS -eq 'Windows_NT') {
+            $snapshots=@(Get-CimInstance Win32_Process -Filter ('ProcessId='+$process.Id))
+            Check ($snapshots.Count -eq 1) 'Owned native CIM snapshot unavailable'
+            $snapshot=$snapshots[0]
+        } else {
+            # Host PowerShell checks only; hosted Windows must execute the real CIM branch.
+            $snapshot=[pscustomobject]@{ProcessId=$process.Id;ExecutablePath=$process.Path;CommandLine='owned synthetic exit'}
+        }
+        Check ($null -ne (Read-LiveCoreRecord $snapshot)) 'Live owned snapshot was skipped'
+        $wrong=[pscustomobject]@{ProcessId=$process.Id;ExecutablePath='wrong-owned-image';CommandLine='owned synthetic exit'}
+        $refused=$false;try { $null=Read-LiveCoreRecord $wrong } catch { $refused=$true }
+        Check $refused 'Live mismatched snapshot must fail closed'
+        Check ($process.WaitForExit(7000)) 'Owned stale-snapshot process did not exit'
+        $oldFailed=$false;try { $null=Get-Process -Id $snapshot.ProcessId -ErrorAction Stop } catch { $oldFailed=$_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*' }
+        Check $oldFailed 'Original stale PID lookup did not reproduce'
+        $before=[int]$script:result.core_snapshot_skips.total
+        Check ($null -eq (Read-LiveCoreRecord $snapshot)) 'Exited snapshot was accepted as a live core'
+        Check ([int]$script:result.core_snapshot_skips.total -eq ($before+1)) 'Missing bounded stale observation count'
+        return [ordered]@{original_lookup_failed=$true;exited_snapshot_skipped=$true;live_mismatch_rejected=$true;actual_windows_cim=($env:OS -eq 'Windows_NT')}
+    } finally { if (!$process.HasExited) { $process.Kill();$null=$process.WaitForExit(5000) };$process.Dispose() }
+}
 function Http-Probe {
     $curlArgs=@('--noproxy','*','--silent','--connect-timeout','3','--max-time','6','--output','NUL','--write-out','%{http_code}|%{ssl_verify_result}')
     if ($script:publicIp) { $curlArgs+=@('--resolve',('www.gstatic.com:443:'+$script:publicIp)) }
@@ -212,6 +275,7 @@ try {
     $exit7=Invoke-OwnedNativeCheck $nativeShell '-NoLogo -NoProfile -NonInteractive -Command "exit 7"' 5000
     $timeout=Invoke-OwnedNativeCheck $nativeShell '-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 10"' 300
     $result.native_exit_contract=[ordered]@{zero=$exit0;nonzero=$exit7;timeout=$timeout}
+    $result.native_stale_snapshot_contract=Test-StaleCoreSnapshotObservation $nativeShell
     Check (!$exit0.timed_out -and $exit0.exit -eq 0 -and !$exit7.timed_out -and $exit7.exit -eq 7 -and $timeout.timed_out) 'Actual native exit/timeout contract failed'
     # Real native exit between identity proof and cleanup, using the same owned-handle code.
     $race=[Diagnostics.Process]::new()
@@ -259,8 +323,8 @@ try {
         $until=[DateTime]::UtcNow.AddSeconds(25)
         do {
             $app.Refresh();Check (!$app.HasExited) 'Exact Release exited during TUN startup'
-            $cores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
-            $owned=@($cores | ForEach-Object { $p=Get-Process -Id $_.ProcessId; [pscustomobject]@{pid=$p.Id;path=$p.Path;ticks=$p.StartTime.ToUniversalTime().Ticks} })
+            $cores=@(Get-LiveAppCoreSnapshots)
+            $owned=@($cores | ForEach-Object { $_.TerOwnedRecord })
             $tun=Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue
             if ($cores.Count -eq 2 -and $tun -and (Test-Path $pre)) { break }
             Start-Sleep -Milliseconds 300
@@ -373,7 +437,7 @@ try {
     } while ([DateTime]::UtcNow -lt $until)
     $gui.initial_observation=$off
     if ($off.state -eq 'observed') {
-        $beforeCores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) } | ForEach-Object { $p=Get-Process -Id $_.ProcessId;"$($p.Id)|$($p.StartTime.ToUniversalTime().Ticks)" })
+        $beforeCores=@(Get-LiveAppCoreSnapshots | ForEach-Object { $r=$_.TerOwnedRecord;"$($r.pid)|$($r.ticks)" })
         $gui.before_core_count=$beforeCores.Count
         $gui.before_tun_adapter_present=($null -ne (Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue))
         $on=Use-ConnectionButton 'Disconnected' $true
@@ -381,8 +445,8 @@ try {
         $gui.connect_invoked=$true
         $until=[DateTime]::UtcNow.AddSeconds(50)
         do {
-            $cores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
-            $owned=@($cores | ForEach-Object { $p=Get-Process -Id $_.ProcessId;[pscustomobject]@{pid=$p.Id;path=$p.Path;ticks=$p.StartTime.ToUniversalTime().Ticks} })
+            $cores=@(Get-LiveAppCoreSnapshots)
+            $owned=@($cores | ForEach-Object { $_.TerOwnedRecord })
             $tun=Get-NetAdapter -Name 'singbox_tun' -ErrorAction SilentlyContinue
             $connected=Use-ConnectionButton 'Connected' $false
             if ($cores.Count -eq 2 -and $tun -and $connected.state -eq 'observed') { break }
@@ -507,10 +571,10 @@ try {
         do {
             Start-Sleep -Milliseconds 500
             $autoConnected=Use-ConnectionButton 'Connected' $false
-            $autoCores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
+            $autoCores=@(Get-LiveAppCoreSnapshots)
         } while (($autoConnected.state -ne 'observed' -or $autoCores.Count -ne 2) -and [DateTime]::UtcNow -lt $until)
         Check ($autoConnected.state -eq 'observed' -and $autoCores.Count -eq 2) 'Auto second Connect failed'
-        $autoGeneration=@($autoCores | ForEach-Object { $r=Owned-Record (Get-Process -Id $_.ProcessId);$script:owned+=$r; "$($r.pid)|$($r.ticks)" } | Sort-Object)
+        $autoGeneration=@($autoCores | ForEach-Object { $r=$_.TerOwnedRecord;$script:owned+=$r; "$($r.pid)|$($r.ticks)" } | Sort-Object)
         # Use-ConnectionButton loads these inside its job; the parent has a separate type table.
         Add-Type -AssemblyName UIAutomationClient
         Add-Type -AssemblyName UIAutomationTypes
@@ -524,7 +588,7 @@ try {
         Check ($windowPattern.Current.WindowVisualState -eq [System.Windows.Automation.WindowVisualState]::Minimized) 'Own Auto window did not minimize'
         Start-Sleep -Seconds 120
         $app.Refresh();Check (!$app.HasExited) 'Hidden healthy Auto app exited'
-        $healthyGeneration=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) } | ForEach-Object { $r=Owned-Record (Get-Process -Id $_.ProcessId); "$($r.pid)|$($r.ticks)" } | Sort-Object)
+        $healthyGeneration=@(Get-LiveAppCoreSnapshots | ForEach-Object { $r=$_.TerOwnedRecord; "$($r.pid)|$($r.ticks)" } | Sort-Object)
         Check (($autoGeneration -join ';') -eq ($healthyGeneration -join ';')) 'Healthy hidden Auto changed core generation'
         $auto.healthy_hidden_https=Http-Probe
         Check ($auto.healthy_hidden_https.exit -eq 0 -and $auto.healthy_hidden_https.result -eq '204|0') 'Hidden Auto healthy HTTPS failed'
@@ -536,9 +600,9 @@ try {
         $until=[DateTime]::UtcNow.AddSeconds(100);$recovered=$false
         do {
             Start-Sleep -Seconds 1
-            $afterCores=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
+            $afterCores=@(Get-LiveAppCoreSnapshots)
             if ($afterCores.Count -eq 2) {
-                $records=@($afterCores | ForEach-Object { Owned-Record (Get-Process -Id $_.ProcessId) })
+                $records=@($afterCores | ForEach-Object { $_.TerOwnedRecord })
                 $afterGeneration=@($records | ForEach-Object { "$($_.pid)|$($_.ticks)" } | Sort-Object)
                 if (($afterGeneration -join ';') -ne ($autoGeneration -join ';')) {
                     $script:owned+=$records
@@ -574,7 +638,7 @@ try {
         $until=[DateTime]::UtcNow.AddSeconds(45)
         do {
             Start-Sleep -Seconds 1
-            $remaining=@(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $app.Id -and $_.ExecutablePath -in @((Join-Path $protected 'xray.exe'),(Join-Path $protected 'sing-box.exe')) })
+            $remaining=@(Get-LiveAppCoreSnapshots)
             if ([DateTime]::UtcNow -lt $until.AddSeconds(-35)) { continue } # Allow ordinary bounded CoreStop cleanup.
             Check ($remaining.Count -eq 0) 'Auto resurrected a core after ordinary Disconnect'
         } while ([DateTime]::UtcNow -lt $until)

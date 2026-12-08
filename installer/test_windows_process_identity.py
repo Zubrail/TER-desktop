@@ -7,6 +7,33 @@ import unittest
 
 
 class ProcessIdentityTests(unittest.TestCase):
+    def test_actual_stale_snapshot_observation_preserves_live_mismatch_refusal(self):
+        shell = shutil.which('powershell.exe') or shutil.which('pwsh')
+        if not shell:
+            self.skipTest('PowerShell unavailable')
+        source = pathlib.Path(__file__).with_name('check-windows-tun-path.ps1').read_text(encoding='utf-8-sig')
+        functions = source[source.index('function Record-CoreSnapshotSkip'):source.index('function Http-Probe')]
+        script = """
+param([string]$NativeShell)
+$ErrorActionPreference='Stop'
+$script:result=[ordered]@{}
+function Check([bool]$ok,[string]$message) { if (!$ok) { throw $message } }
+FUNCTIONS
+$proof=Test-StaleCoreSnapshotObservation $NativeShell
+Check ($proof.original_lookup_failed -and $proof.exited_snapshot_skipped -and $proof.live_mismatch_rejected) 'Incomplete real process observation contract'
+if ($env:OS -eq 'Windows_NT') { Check $proof.actual_windows_cim 'Native Windows must use actual CIM snapshot' }
+# Only whitelisted categories/counts can cross the receipt boundary.
+Record-CoreSnapshotSkip ([pscustomobject]@{CommandLine='owned secret-folder/configTestabcdef1234.json'})
+Check ($script:result.core_snapshot_skips.speedtest -eq 1) 'Expected speedtest classification'
+$json=ConvertTo-Json $script:result -Compress
+Check ($json -notmatch 'secret-folder|abcdef|ProcessId|CommandLine|ExecutablePath') 'Raw snapshot identity escaped'
+""".replace('FUNCTIONS', functions)
+        with tempfile.TemporaryDirectory() as temp:
+            target = pathlib.Path(temp) / 'stale-snapshot.ps1'
+            target.write_text(script, encoding='utf-8-sig')
+            result = subprocess.run([shell, '-NoLogo', '-NoProfile', '-File', str(target), shell], capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+
     def test_actual_owned_native_exit_zero_nonzero_and_timeout(self):
         shell = shutil.which('powershell.exe') or shutil.which('pwsh')
         if not shell:
