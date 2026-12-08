@@ -20,7 +20,7 @@ $script:result=[ordered]@{}
 function Check([bool]$ok,[string]$message) { if (!$ok) { throw $message } }
 FUNCTIONS
 $proof=Test-StaleCoreSnapshotObservation $NativeShell
-Check ($proof.original_lookup_failed -and $proof.exited_snapshot_skipped -and $proof.live_mismatch_rejected) 'Incomplete real process observation contract'
+Check ($proof.original_lookup_failed -and $proof.exited_snapshot_skipped -and $proof.live_mismatch_rejected -and $proof.stdout_ready -and $proof.natural_exit_after_live_proof) 'Incomplete real process observation contract'
 if ($env:OS -eq 'Windows_NT') { Check $proof.actual_windows_cim 'Native Windows must use actual CIM snapshot' }
 # Only whitelisted categories/counts can cross the receipt boundary.
 Record-CoreSnapshotSkip ([pscustomobject]@{CommandLine='owned secret-folder/configTestabcdef1234.json'})

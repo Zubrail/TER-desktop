@@ -87,10 +87,15 @@ function Get-LiveAppCoreSnapshots {
 function Test-StaleCoreSnapshotObservation([string]$nativeShell) {
     $process=[Diagnostics.Process]::new()
     try {
-        $process.StartInfo=[Diagnostics.ProcessStartInfo]::new($nativeShell,'-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Seconds 2"')
+        $arguments='-NoLogo -NoProfile -NonInteractive -Command "[Console]::WriteLine(''TER-STALE-READY'');[Console]::Out.Flush();[Console]::ReadLine() | Out-Null"'
+        $process.StartInfo=[Diagnostics.ProcessStartInfo]::new($nativeShell,$arguments)
         $process.StartInfo.UseShellExecute=$false;$process.StartInfo.CreateNoWindow=$true
+        $process.StartInfo.RedirectStandardInput=$true;$process.StartInfo.RedirectStandardOutput=$true
         Check ($process.Start()) 'Owned stale-snapshot process did not start'
         $null=$process.Handle
+        $ready=$process.StandardOutput.ReadLineAsync()
+        Check ($ready.Wait(5000) -and $ready.Result -ceq 'TER-STALE-READY') 'Owned stale-snapshot readiness failed'
+        Check (!$process.HasExited) 'Owned stale-snapshot process exited before live proof'
         if ($env:OS -eq 'Windows_NT') {
             $snapshots=@(Get-CimInstance Win32_Process -Filter ('ProcessId='+$process.Id))
             Check ($snapshots.Count -eq 1) 'Owned native CIM snapshot unavailable'
@@ -103,13 +108,15 @@ function Test-StaleCoreSnapshotObservation([string]$nativeShell) {
         $wrong=[pscustomobject]@{ProcessId=$process.Id;ExecutablePath='wrong-owned-image';CommandLine='owned synthetic exit'}
         $refused=$false;try { $null=Read-LiveCoreRecord $wrong } catch { $refused=$true }
         Check $refused 'Live mismatched snapshot must fail closed'
-        Check ($process.WaitForExit(7000)) 'Owned stale-snapshot process did not exit'
+        $process.StandardInput.WriteLine('owned-release');$process.StandardInput.Flush();$process.StandardInput.Close()
+        Check ($process.WaitForExit(5000)) 'Owned stale-snapshot process did not naturally exit'
+        Check ($process.ExitCode -eq 0) 'Owned stale-snapshot child failed'
         $oldFailed=$false;try { $null=Get-Process -Id $snapshot.ProcessId -ErrorAction Stop } catch { $oldFailed=$_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*' }
         Check $oldFailed 'Original stale PID lookup did not reproduce'
         $before=[int]$script:result.core_snapshot_skips.total
         Check ($null -eq (Read-LiveCoreRecord $snapshot)) 'Exited snapshot was accepted as a live core'
         Check ([int]$script:result.core_snapshot_skips.total -eq ($before+1)) 'Missing bounded stale observation count'
-        return [ordered]@{original_lookup_failed=$true;exited_snapshot_skipped=$true;live_mismatch_rejected=$true;actual_windows_cim=($env:OS -eq 'Windows_NT')}
+        return [ordered]@{original_lookup_failed=$true;exited_snapshot_skipped=$true;live_mismatch_rejected=$true;actual_windows_cim=($env:OS -eq 'Windows_NT');stdout_ready=$true;natural_exit_after_live_proof=$true}
     } finally { if (!$process.HasExited) { $process.Kill();$null=$process.WaitForExit(5000) };$process.Dispose() }
 }
 function Http-Probe {
