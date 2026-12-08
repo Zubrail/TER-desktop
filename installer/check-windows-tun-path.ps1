@@ -192,6 +192,29 @@ function Owned-Record($process) {
         return [pscustomobject]@{pid=$process.Id;path=$process.Path;ticks=$process.StartTime.ToUniversalTime().Ticks}
     } finally { $process.Dispose() }
 }
+function Test-OwnedExitRaceProof([string]$nativeShell) {
+    $process=[Diagnostics.Process]::new()
+    try {
+        $arguments='-NoLogo -NoProfile -NonInteractive -Command "[Console]::WriteLine(''TER-OWNED-READY'');[Console]::Out.Flush();[Console]::ReadLine() | Out-Null"'
+        $process.StartInfo=[Diagnostics.ProcessStartInfo]::new($nativeShell,$arguments)
+        $process.StartInfo.UseShellExecute=$false;$process.StartInfo.CreateNoWindow=$true
+        $process.StartInfo.RedirectStandardInput=$true;$process.StartInfo.RedirectStandardOutput=$true
+        Check ($process.Start()) 'Owned exit-race process did not start'
+        $null=$process.Handle
+        $ready=$process.StandardOutput.ReadLineAsync()
+        Check ($ready.Wait(5000) -and $ready.Result -ceq 'TER-OWNED-READY') 'Owned exit-race readiness failed'
+        Check (!$process.HasExited) 'Owned exit-race process exited before identity proof'
+        $record=@{path=$process.Path;ticks=$process.StartTime.ToUniversalTime().Ticks}
+        Check (![string]::IsNullOrWhiteSpace($record.path)) 'Owned exit-race process identity unavailable'
+        Assert-OwnedIdentity $process $record
+        # Release only this owned child's stdin wait AFTER the same live identity proof.
+        $process.StandardInput.WriteLine('owned-release');$process.StandardInput.Flush();$process.StandardInput.Close()
+        Check ($process.WaitForExit(5000)) 'Owned exit-race process did not naturally exit'
+        Check ($process.ExitCode -eq 0) 'Owned exit-race child failed'
+        Stop-VerifiedHandle $process
+        return [ordered]@{stdout_ready=$true;identity_proved_while_blocked=$true;natural_exit_after_release=$true;owned_handle_stop_after_exit=$true}
+    } finally { if (!$process.HasExited) { $process.Kill();$null=$process.WaitForExit(5000) };$process.Dispose() }
+}
 function Stop-Fixture {
     if (!$script:ownsFixtureScope) { return }
     $pinned=[Collections.Generic.List[Diagnostics.Process]]::new()
@@ -277,20 +300,9 @@ try {
     $result.native_exit_contract=[ordered]@{zero=$exit0;nonzero=$exit7;timeout=$timeout}
     $result.native_stale_snapshot_contract=Test-StaleCoreSnapshotObservation $nativeShell
     Check (!$exit0.timed_out -and $exit0.exit -eq 0 -and !$exit7.timed_out -and $exit7.exit -eq 7 -and $timeout.timed_out) 'Actual native exit/timeout contract failed'
-    # Real native exit between identity proof and cleanup, using the same owned-handle code.
-    $race=[Diagnostics.Process]::new()
-    try {
-        $race.StartInfo=[Diagnostics.ProcessStartInfo]::new($nativeShell,'-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Milliseconds 500"')
-        $race.StartInfo.UseShellExecute=$false;$race.StartInfo.CreateNoWindow=$true
-        Check ($race.Start()) 'Owned exit-race process did not start'
-        $null=$race.Handle
-        $raceRecord=@{path=$race.Path;ticks=$race.StartTime.ToUniversalTime().Ticks}
-        Check (![string]::IsNullOrWhiteSpace($raceRecord.path)) 'Owned exit-race process identity unavailable'
-        Assert-OwnedIdentity $race $raceRecord
-        Check ($race.WaitForExit(5000)) 'Owned exit-race process did not naturally exit'
-        Stop-VerifiedHandle $race
-        $result.native_exit_between_proof_and_kill_verified=$true
-    } finally { if (!$race.HasExited) { $race.Kill();$null=$race.WaitForExit(5000) };$race.Dispose() }
+    # Deterministic native exit between proof and cleanup; no fixed child-lifetime timer.
+    $result.native_exit_between_proof_and_kill_contract=Test-OwnedExitRaceProof $nativeShell
+    $result.native_exit_between_proof_and_kill_verified=$true
     $ownsFixtureScope=$true
     New-Item -ItemType Directory -Path $stage | Out-Null
     Expand-Archive $OldZip (Join-Path $stage 'old')

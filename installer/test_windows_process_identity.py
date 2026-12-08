@@ -70,17 +70,8 @@ $ErrorActionPreference='Stop'
 $script:result=[ordered]@{cleanup_identity_observations=@()}
 function Check([bool]$ok,[string]$message) { if (!$ok) { throw $message } }
 FUNCTIONS
-$p=[Diagnostics.Process]::new()
-try {
-    $p.StartInfo=[Diagnostics.ProcessStartInfo]::new($NativeShell,'-NoLogo -NoProfile -NonInteractive -Command "Start-Sleep -Milliseconds 500"')
-    $p.StartInfo.UseShellExecute=$false;$p.StartInfo.CreateNoWindow=$true
-    Check ($p.Start()) 'Process start failed'
-    $null=$p.Handle
-    $record=@{path=$p.Path;ticks=$p.StartTime.ToUniversalTime().Ticks}
-    Assert-OwnedIdentity $p $record
-    Check ($p.WaitForExit(5000)) 'Natural exit missing'
-    Stop-VerifiedHandle $p
-} finally { if (!$p.HasExited) {$p.Kill();$null=$p.WaitForExit(5000)};$p.Dispose() }
+$proof=Test-OwnedExitRaceProof $NativeShell
+Check ($proof.stdout_ready -and $proof.identity_proved_while_blocked -and $proof.natural_exit_after_release -and $proof.owned_handle_stop_after_exit) 'Incomplete owned readiness/exit proof'
 """.replace('FUNCTIONS', functions)
         with tempfile.TemporaryDirectory() as temp:
             target = pathlib.Path(temp) / 'exit-race.ps1'
