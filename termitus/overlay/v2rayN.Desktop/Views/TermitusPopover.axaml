@@ -204,7 +204,7 @@
                     <Grid ColumnDefinitions="*,*,*">
                         <StackPanel Grid.Column="0">
                             <TextBlock Classes="pop-stat" Classes.bad="{Binding LivePingBad}" Classes.good="{Binding LivePingGood}" Classes.mid="{Binding LivePingMid}" Text="{Binding LivePingText}" />
-                            <TextBlock HorizontalAlignment="Center" Classes="pop-muted" Text="{Binding Loc.StatPing}" />
+                            <TextBlock HorizontalAlignment="Center" Classes="pop-muted" Text="{Binding Loc.StatPing}" TextWrapping="Wrap" TextAlignment="Center" ToolTip.Tip="{Binding Loc.TipStatPing}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1">
                             <TextBlock Classes="pop-stat" Text="{Binding LiveDownText}" />

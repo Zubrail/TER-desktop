@@ -67,10 +67,10 @@ public sealed partial class TermitusLocale
     public string FindingBestServer => S("Ищем самый быстрый сервер…", "Finding the fastest server…");
     // 0.5 connect screen: live stats, route and protocol chips
     public string MsUnit => S("мс", "ms");
-    public string StatPing => S("Пинг", "Ping");
+    public string StatPing => S("Отклик подключения", "Connection latency");
     public string StatDown => S("Загрузка", "Download");
     public string StatUp => S("Отдача", "Upload");
-    public string TipStatPing => S("Время отклика через TER. Чем меньше, тем быстрее открываются сайты", "Response time through TER. Lower is snappier");
+    public string TipStatPing => S("Текущее подключение: один HEAD-запрос через действующий туннель. Это другой замер, чем лучший отклик профилей в списке.", "Current connection: one HEAD request through the active tunnel. This differs from the best profile latency in the server list.");
     public string TipStatDown => S("Скорость скачивания прямо сейчас", "Current download speed");
     public string TipStatUp => S("Скорость отправки прямо сейчас", "Current upload speed");
     public string TipGraph => S("График скорости за последнюю минуту: заливка — скачивание, линия — отправка", "Speed over the last minute: filled area is download, line is upload");
@@ -224,7 +224,25 @@ public sealed partial class TermitusLocale
     public string ServerListAgeUnknown => S("Время обновления пока неизвестно", "Last update time is not known yet");
     public string ServerListRefreshFailed => S("Не удалось обновить весь список. Сохранены прежние серверы неудавшихся подписок.", "Could not refresh the entire list. Previous servers of failed subscriptions were kept.");
     public string ServerListNoFeed => S("Нет подписки TER для обновления. Ручные серверы доступны в дополнительных настройках.", "No TER subscription to refresh. Manual servers remain in advanced settings.");
-    public string ServerListUpdated(DateTimeOffset when) => S($"Последнее обновление: {when:dd.MM HH:mm}", $"Last updated: {when:yyyy-MM-dd HH:mm}");
+    public string ServerListUpdated(DateTimeOffset when) => S($"Список обновлён: {when:dd.MM HH:mm}", $"List updated: {when:yyyy-MM-dd HH:mm}");
+    public string PickerLatencyLabel => S("Лучший отклик профилей", "Best profile latency");
+    public string PickerLatencyMethod => S("GET до настроенного тестового сайта через отдельный профиль. Лучший результат из двух попыток; при истечении времени возможна одна. Соединение может использоваться повторно. Число страны — лучший результат её профилей, а не отклик текущего подключения.", "GET to the configured test site through each profile. Best result from two attempts; the deadline may leave only one completed sample. The connection may be reused. A location shows its best profile result, not the current connection latency.");
+    public string FeedKind(TermitusFeedPresentation kind) => kind switch
+    {
+        TermitusFeedPresentation.Test => S("Тестовые серверы", "Test servers"),
+        TermitusFeedPresentation.Compact => S("Компактный список", "Compact list"),
+        TermitusFeedPresentation.Ordinary => S("Обычная подписка", "Ordinary subscription"),
+        TermitusFeedPresentation.Manual => S("Ручные профили", "Manual profiles"),
+        _ => S("Другой источник", "Other source")
+    };
+    public string SourceMetadataUnknown => S("Данные части источников неизвестны", "Some source metadata is unknown");
+    public string NoImportedProfiles => S("Нет загруженных профилей", "No imported profiles");
+    public string ManualSources => S("Ручные профили", "Manual profiles");
+    public string SourceSummary(string kind, int profiles, int locations) => S($"{kind} · профилей: {profiles} · локаций: {locations}", $"{kind} · profiles: {profiles} · locations: {locations}");
+    public string SelectedProfile(string name, string transport, string kind, bool connected, bool running) => S($"{(connected ? "Подключён" : running ? "Профиль ядра" : "Выбран")}: {name} · {transport} · {kind}", $"{(connected ? "Connected" : running ? "Core profile" : "Selected")}: {name} · {transport} · {kind}");
+    public string SelectedProfileUnknown => S("Профиль текущего подключения не подтверждён", "Current connection profile is not confirmed");
+    public string ProbeStamp(DateTimeOffset? stamp) => stamp is { } time ? S($"замер {time.ToLocalTime():dd.MM HH:mm:ss}", $"measured {time.ToLocalTime():yyyy-MM-dd HH:mm:ss}") : S("время замера неизвестно", "measurement time unknown");
+    public string PickerProbeCaption(int completed, int total, DateTimeOffset? stamp) => S($"Лучший отклик · проверено {completed}/{total} · {ProbeStamp(stamp)}", $"Best latency · checked {completed}/{total} · {ProbeStamp(stamp)}");
     public string Retest => S("Проверить отклик", "Check latency");
     public string Testing => S("Проверяем…", "Checking…");
     public string Back => S("Назад", "Back");

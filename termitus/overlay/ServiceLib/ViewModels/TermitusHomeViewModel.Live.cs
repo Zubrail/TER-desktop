@@ -13,6 +13,7 @@ public partial class TermitusHomeViewModel
     [Reactive] public partial string LiveDownText { get; set; }
     [Reactive] public partial string LiveUpText { get; set; }
     [Reactive] public partial string LivePingText { get; set; }
+    [Reactive] public partial string LivePingMeasuredText { get; set; } = string.Empty;
     [Reactive] public partial bool LivePingGood { get; set; }
     [Reactive] public partial bool LivePingMid { get; set; }
     [Reactive] public partial bool LivePingBad { get; set; }
@@ -161,6 +162,7 @@ public partial class TermitusHomeViewModel
             LiveDownText = TermitusLive.FormatSpeed(0);
             LiveUpText = TermitusLive.FormatSpeed(0);
             LivePingText = "—";
+            LivePingMeasuredText = Loc.ProbeStamp(null);
             SetPingClass(-1);
             GraphDownPath = a;
             GraphUpPath = l;
@@ -225,6 +227,7 @@ public partial class TermitusHomeViewModel
                         AppManager.Instance.GetLocalPort(EInboundProtocol.socks),
                         _config.SpeedTestItem?.SpeedPingTestUrl ?? Global.SpeedPingTestUrls.First(),
                         CancellationToken.None);
+                    var measuredAt = ms > 0 ? DateTimeOffset.UtcNow : (DateTimeOffset?)null;
                     if (!_connected || _config.IndexId != id || generation == null
                         || !CoreManager.Instance.TermitusCoreRunMatches(id, generation.Value)) return;
                     OnUi(() =>
@@ -232,6 +235,7 @@ public partial class TermitusHomeViewModel
                         if (!_connected || _config.IndexId != id
                             || !CoreManager.Instance.TermitusCoreRunMatches(id, generation.Value)) return;
                         LivePingText = ms > 0 ? $"{ms} {Loc.MsUnit}" : "—";
+                        LivePingMeasuredText = Loc.ProbeStamp(measuredAt);
                         SetPingClass(ms);
                     });
                 }

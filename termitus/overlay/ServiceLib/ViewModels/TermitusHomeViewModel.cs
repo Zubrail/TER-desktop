@@ -166,6 +166,10 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     [Reactive] public partial bool IsTesting { get; set; }
     [Reactive] public partial bool IsServerRefreshing { get; set; }
     [Reactive] public partial string ServerRefreshStatus { get; set; } = string.Empty;
+    [Reactive] public partial string ServerSourceSummary { get; set; } = string.Empty;
+    [Reactive] public partial string PickerProfileDescription { get; set; } = string.Empty;
+    private List<ProfileItem> _pickerDisplayProfiles = [];
+    private List<SubItem> _pickerDisplayFeeds = [];
     [Reactive] public partial bool IsAutoChoice { get; set; }
     [Reactive] public partial string AutoCaption { get; set; }
     public ObservableCollection<TermitusLocationRow> Locations { get; } = [];
@@ -2627,13 +2631,20 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     private async Task BuildRowsAsync()
     {
         using var perf = TermitusPerf.Measure("build-rows");
+        var profiles = (await AppManager.Instance.ProfileItems("") ?? [])
+            .Where(profile => profile.ConfigType != EConfigType.Custom).ToList();
+        var feeds = await AppManager.Instance.SubItems() ?? [];
         if (_locations.Count == 0)
-        {
-            var profiles = await AppManager.Instance.ProfileItems("") ?? [];
-            _locations = TermitusLocations.Group(profiles
-                .Where(p => p.ConfigType != EConfigType.Custom)
-                .Select(p => (p.IndexId, (string?)p.Remarks)));
-        }
+            _locations = TermitusLocations.Group(profiles.Select(profile => (profile.IndexId, (string?)profile.Remarks)));
+        // Presentation follows the existing displayed catalog; it never replaces selector membership.
+        var displayedIds = _locations.SelectMany(location => location.IndexIds).ToHashSet();
+        var contributors = profiles.Where(profile => displayedIds.Contains(profile.IndexId)).ToList();
+        var scopes = TermitusSourcePresentation.ContributingScopes(contributors, feeds).ToHashSet();
+        var missingMetadata = displayedIds.Except(contributors.Select(profile => profile.IndexId)).Any();
+        if (missingMetadata) scopes.Add(TermitusFeedPresentation.Other);
+        var kind = scopes.Count == 0 ? Loc.NoImportedProfiles : string.Join(" + ", scopes.OrderBy(scope => scope).Select(Loc.FeedKind));
+        var sourceSummary = Loc.SourceSummary(kind, displayedIds.Count, _locations.Count)
+            + (missingMetadata ? " · " + Loc.SourceMetadataUnknown : string.Empty);
         var tested = !_delays.IsEmpty || _probeOutcomes.Started;
         var rows = _locations
             .Select((l, i) => (l, i, ms: TermitusLocations.BestDelay(l, _delays)))
@@ -2646,7 +2657,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 TermitusLocations.DisplayParts(x.l.Title).Badge,
                 !tested ? (x.l.IsRussia ? Loc.RussiaCaption : string.Empty)
                     : x.ms <= 0 ? _probeOutcomes.Location(x.l.IndexIds) == TermitusProbeOutcome.NoResponse ? Loc.NotResponding : Loc.ProbeUnknown
-                    : x.l.IsRussia ? Loc.RussiaCaption : string.Empty,
+                    : PickerProfileLatencyCaption(x.l),
                 !tested ? string.Empty : x.ms > 0 ? Loc.Ms(x.ms) : "—",
                 tested ? x.ms : 0,
                 x.l.Key == _choice))
@@ -2654,12 +2665,36 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
         OnUi(() =>
         {
+            _pickerDisplayProfiles = profiles;
+            _pickerDisplayFeeds = feeds;
+            ServerSourceSummary = sourceSummary;
+            UpdatePickerProfileDescription(profiles.FirstOrDefault(profile => profile.IndexId == _config.IndexId));
             // In place: unchanged rows keep their controls (was Clear()+Add() = every row rebuilt).
             TermitusCollections.Sync(Locations, rows, r => r.Key, d => d.Key, d => new TermitusLocationRow(d), (r, d) => r.Update(d));
             FilterServerRows();
             AutoCaption = ResolveAutoCaption();
             IsAutoChoice = _choice == TermitusLocations.AutoKey;
         });
+    }
+
+    private string PickerProfileLatencyCaption(TermitusLocations.Location location)
+    {
+        var best = TermitusLocations.BestIn(location, _delays);
+        var progress = _probeOutcomes.Progress(location.IndexIds);
+        var detail = Loc.PickerProbeCaption(progress.Completed, progress.Total, _probeOutcomes.AnsweredAt(best));
+        return location.IsRussia ? Loc.RussiaCaption + " · " + detail : detail;
+    }
+
+    private void UpdatePickerProfileDescription(ProfileItem? selected)
+    {
+        var core = CoreManager.Instance;
+        var shown = TermitusSourcePresentation.ResolveProfile(selected, _pickerDisplayProfiles,
+            _connected || core.TermitusCoreAlive() == true, id => core.TermitusCoreRunFor(id) != null);
+        PickerProfileDescription = shown.Profile is not { } profile ? Loc.SelectedProfileUnknown
+            : Loc.SelectedProfile(TermitusLocations.DisplayParts(profile.Remarks).Name,
+                TermitusSourcePresentation.Transport(profile),
+                Loc.FeedKind(TermitusSourcePresentation.ProfileScope(profile, _pickerDisplayFeeds)),
+                _connected && shown.Running, shown.Running);
     }
 
     private string ResolveAutoCaption()
@@ -2687,6 +2722,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
     private void UpdateLocation(ProfileItem? server)
     {
+        UpdatePickerProfileDescription(server);
         if (server == null)
         {
             _serverDesc = "не выбран";
