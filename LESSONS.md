@@ -281,12 +281,103 @@ The same candidate binds owned TER sweeps to deep-captured direct profiles, the 
 
 8 December2026 — 0.7.3 release preparation from429ac6e. VERSION/SOURCE_URL point to immutable v0.7.3; corresponding source must be published before distributing artifacts. RU/EN notes describe probe outcomes and direct-profile ownership, not throughput or universal server recovery. Source533 common tests and Release osx-arm64 build passed; native073 gates and owner acceptance remain pending. Keep existing Windows core/runtime pins and approved installer predecessors; do not activate latest before exact artifacts/source/native acceptance.
 
-8 December2026 — Windows0.7.3 first native run48083804378: exact setup lifecycle/build-input13tests and old public0.6.6 profile upgrade passed; full native common run48083797373 passed533/zero skipped. Causal protected-path phase again passed strict HTTPS204 and OS DNS; ordinary GUI Connect was invoked but observation aborted when CIM had returned a core PID that no longer existed at Get-Process. This is not a normal Connect PASS or proof which process exited. Keep the failed receipt and do not infer a product crash or recovery from it.
+## 15 December 2026 — source scope and latency presentation candidate
 
-Fixture-only observation now pins a live process handle before reading identity, skips only a demonstrably exited/missing snapshot, records fixed kind counters (speedtest/tun/main/other), and still refuses unreadable or mismatched live images. Apply the same observation to existing CIM-to-process snapshots, retaining config-command assertions, cleanup ownership proofs,50second normal Connect, strict HTTPS/OS DNS,120second healthy Auto and45second ordinary OFF/no-resurrection criteria. An actual short-lived owned process reproduces the old lookup exception before product phases; native Windows must obtain its real CIM snapshot. Host PowerShell proves the process-exit mechanism but not Windows CIM/PS5.1 execution. Runtime0.7.3, immutable product tag and binary hashes remain unchanged; this follow-up has no acceptance/retry claim until reviewed hosted execution.
+The owner's 0.7.3 TER installation imported one `test=1` feed: five XHTTP
+profiles (three LV, one US, one FR), grouped into three location rows. NL was
+not a missing/down filter result: it was outside this test feed. A country
+number is the best profile result; it is not the selected running profile's
+latency. Home uses a fresh-client HEAD through the actual tunnel, while the
+picker uses the best of up to two GET-to-headers samples. Keep those algorithms,
+configured target, timeouts, core-generation/cancellation guards and existing
+selectors unchanged in this presentation patch. Do not explain a newly observed
+965ms Home versus 85ms picker result solely as stale data or grouping.
 
-Windows0.7.3 gate2 run48086554437 completed the actual WindowsPowerShell5.1 stale-CIM contract (old PID lookup failed, exited snapshot skipped, live mismatch refused, real CIM used). It then failed before any app phase in the unchanged500ms owned-exit fixture: the process's image identity was already unavailable. phases[] and cleanup=true are retained; this is not a product application failure or native Connect acceptance.
+Show all contributing ordinary/test/compact/other/manual scopes, including
+imported profiles whose source has disabled refresh. Header counts follow the
+existing displayed selector IDs; missing metadata stays unknown. A queued saved
+selection must not impersonate a different currently running core. In-memory
+per-profile answered timestamps reset with each sweep; a fresh sibling must not
+stamp an old winner. Subscription update time is labelled separately. No URLs,
+keys, traffic history or timestamp persistence are added.
 
-Replace only that synthetic child lifetime with redirected stdin/stdout: the child emits and flushes a fixed READY line, then blocks on ReadLine. The parent waits at most5seconds for READY, proves live path/start time on its acquired native handle, releases the child through its own stdin, waits for natural exit and executes the original verified-handle stop. The same production fixture function is exercised by the existing process-identity unit test, including real WindowsPowerShell5.1 when hosted. No product timeout,50second Connect criterion,120second healthy Auto,45second OFF check or cleanup identity guard changes. Host PowerShell4 process tests/parser pass; hosted follow-up remains pending review/execution.
+Candidate checks: Debug build zero errors/five existing warnings; 537 common
+TUnit tests passed, zero failed/skipped. An initial build copied an already
+applied projection and failed on duplicate MainWindow Background/Transparency
+attributes. That failure log is retained; the accepted build uses a fresh
+pinned 3666fc5 upstream projection. Native QA, final packaging, update/rollback,
+Windows and owner acceptance remain separate gates. This is not a new release;
+Android/Happ do not run this desktop code. Do not replace an installed app or
+public 0.7.3 artifact from this worktree.
 
-Pre-publication variant review also removed the same arbitrary2second lifetime from the stale-CIM child. Both live-identity proof fixtures now require bounded READY/stdin barriers; actual CIM acquisition and deliberate live mismatch refusal happen before the stale-CIM child is released to natural exit. Product polling sleeps and all acceptance deadlines remain unchanged. Four actual host-process tests pass again; this is not yet a hosted gate3 result.
+
+### 2026-12-15 — source-clarity 0.7.4 candidate: actual native boundaries
+
+Private product78342d7, version1531038 and exact Windows payload ownershipfafb50c map to public corresponding sourceced0c19854b75c02ea899f7b92a446e390acf515/tagv0.7.4. Public history retains the existing Windows fixture corrections. All13 changed public files were read back over HTTPS and matched the reviewed source. Do not equate public source/tag availability with latest activation or installation.
+
+Root's isolated Debug UI check used only preserved synthetic loopback profiles: one disabled first-party test source, five profiles, three locations, and the existing simulated ProbeSpec. The source/count/profile labels and per-profile stamps/progress rendered correctly; Home and Servers remained readable at780x600 content DIPs. These synthetic120ms values are presentation fixtures, never a remote VPN or latency improvement. Normal Quit left no QA process. Owner executable/PID, four static config hashes and proxy digest were unchanged. A later read-only owner UI still showed the original0.7.3 connected to Latvia with47:53 uptime; preserve that active connection until the owner selects a restart window.
+
+Mac final styled DMG161894371bytes SHA771f0941cdb170f263c21fa85c7f7d0541198e125dcc0354937558bfe3d9611e passed the ordinary mounted/staged signature/version/core checks; existing adhoc integrity is not Developer ID/notarization. The missing local dmgbuild first caused a valid plain-image fallback. Repackaging the same sealed app with the preserved supported dmgbuild environment restored Finder styling and passed the verifier again. No recompilation or core re-signing was concealed.
+
+Hosted Windows2022 exact corresponding-source common run49370190764 passed all537 discovered tests, zero skips. Exact ZIPddc2f82152bdeb3e2fc26c647d986149f7aa51931329102093c324fff05cea26/setup2c9a22cd3c979afe7dbbe79007c0432db0e54b194a7ad111b7ff7e5c4d4cfae0 native run49370764566 passed installer lifecycle, old-public-profile upgrade and protected TUN paths. The scoped receipt confirms ordinary GUI HTTPS/OS DNS, hidden Auto same generation, owned downstream loss/recovery, healthy restoration before OFF,45second no-resurrection and cleanup. This is the existing synthetic hosted gate, not physical Win11 or all fleet transports.
+
+Review binaries are staged under/app/review with exact root SHA and strict HTTPS200. The normal signed0.7.4 update manifest was generated and verified offline against the embedded trust key, but NOT activated. Public latest remains0.7.3 pending final Mac update acceptance. Home HEAD versus picker GET/min2 algorithms and configured targets remain unchanged; matched real-profile/method/target/route A-B is still open. Android is separate. Evidence lives in the existing inventory reconciliation-20261214 desktop074/source-clarity receipts and retained native logs.
+
+
+### 2026-12-15 — owner-directed 0.7.4 publication and self-update
+
+The owner explicitly chose publication now and will press TER's update button himself; this supersedes the restart-window hold above. After all existing Mac artifact and Windows native gates passed, final MacDMG/WinZIP/setup were copied from verified review bytes to their ordinary immutable final names, root SHA/664 and strict HTTPS200 checked, then the already-verified signed manifest was atomically activated. Previous0.7.3 manifest remains available for rollback. Public latest0.7.4 bytes exactly match offline manifest SHA93098f254929d146e3f1337631bf85d721efcc1c90aa9c51733bb1a99b99b2ce; signature was verified again with the embedded trust key. GitHub releasev0.7.4 includes all three final assets and corresponding sourceced0c19. The active owner app was not stopped, replaced or reported as updated. Actual owner's Mac update acceptance remains unconfirmed and must be recorded only after evidence arrives; no hidden restart/update is queued.
+
+Download-page source92d6bab follows the normal signed platform static publication gate, separately from application publication. Preserve old/manual links, Android and the existing runtime services. The low HostVDS balance reported afterward changes the next fleet priority, not the meaning of this UI release:5.03USD remaining and Dec14 invoice3.49USD are observed portal values, not proof of a new steady daily rate after intraday node removals/resize. No top-up or new paid deletion was authorized by that screenshot.
+
+## 15 December 2026 — country picker grouping candidate
+
+Full normal subscriptions retain protocol variants. The simple picker previously
+merged protocol suffixes only, so numbered origins in one country still produced
+separate rows. Normalize a numeric node ordinal only for the exact flag/Russian
+country pairs emitted by config_service.COUNTRY_NAMES_RU. Unknown manual names,
+cities, mismatched flags, leading-zero numbers and nonnumeric Test labels keep
+their previous keys. A manual label using the exact TER shape shares its country
+presentation key; no source trust is inferred from a label. Advanced profiles and
+all imported IndexIds remain intact. Test1/2/3 protocol suffix grouping is unchanged.
+
+Read saved ordinal choices canonically in memory and accept legacy choices in
+Pick; do not rewrite choice files, selected profiles or the running core during
+startup/grouping. Explicit user Connect still uses the existing selection path.
+No compact-default flip or backend change is part of this fix. Synthetic31-profile
+coverage proves four country rows, all31 candidates retained, preference fallback
+and legacy choice mapping. Debug build:0errors/6existingwarnings;539tests passed,
+zero skips. Native full-feed rendering and platform artifact/update acceptance
+remain separate gates; no release or owner installation was performed.
+
+Fresh public label evidence on15December contains31 profiles across SIX countries
+(including manually selectable RU/TR), not four. The four strong countries are a
+29-profile subset. A separate exact-label fixture verifies31→6 and29→4 with all
+IDs retained; the earlier generated31→4 test is synthetic shape coverage only.
+The isolated native fixture uses those actual labels with synthetic loopback
+credentials, disabled feed and legacy choice France2; no owner data is copied.
+Actual-label follow-up:540/540tests passed, zero skips; metadata075Debugbuild
+0errors/6existingwarnings. Native/release acceptance remains separate.
+
+Native075 fixture preparation: copying generic Debug/net10.0 build output
+omitted RID-native libe_sqlite3.dylib; first fixture launch exited134. Preserve
+that log and failed bundle. Build QA payload with ordinary `dotnet publish
+-c Debug -r osx-arm64 --self-contained false`, then copy its complete output
+and only isolated synthetic fixture settings. This fixes fixture packaging,
+not a product defect or a native acceptance pass. Do not mix earlier app DLLs
+into the new payload.
+
+15 December075 snapshot ancestry guard: `git fetch parent && git reset` under
+`set -e` did not stop after a missing-prerequisite parent bundle; a misleading
+OK/orphan candidate resulted. No publication occurred. Use an explicit failing
+fetch branch, capture its exact parent commit and verify ancestry/direct parent
+after commit before creating a tag/bundle. Parent bundles must contain complete
+public history when imported into an empty snapshot repository. Regression
+fixtures run the actual script against complete, partial-prerequisite and invalid
+bundles (3/3PASS). This changes release tooling only, not product/runtime bytes.
+The internal script test is excluded with the internal snapshot tool from exports.
+
+
+### 15 December 2026 — retain accepted public Windows fixtures for 0.7.5
+
+The private 0.7.4 source-clarity branch retained the earlier Windows fixture while public ced0c19 already contained bounded live-core snapshot and deterministic owned-exit corrections used by its accepted native run. Before 0.7.5 public publication, restore those two exact public installer fixture files, preserving the public first-parent history. No application/installer payload bytes change from this source alignment. Failed orphan snapshot output was never published; a full public parent bundle and the fail-closed exporter are required.

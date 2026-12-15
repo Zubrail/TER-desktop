@@ -4,8 +4,8 @@ namespace ServiceLib.Services;
 /// Groups imported servers into user-facing "locations" for the TER server picker.
 ///
 /// Our subscription names every transport of a node like "🇫🇷 Франция 2" (VLESS)
-/// and "🇫🇷 Франция 2 · H2" (Hysteria2). A location is the name before " · ";
-/// picking a location means "use whichever of its transports answers fastest",
+/// and "🇫🇷 Франция 2 · H2" (Hysteria2). Known TER country names also omit a numeric node ordinal;
+/// picking a location means "use whichever of its nodes/transports answers fastest",
 /// so the user never has to know what VLESS/gRPC/Hysteria2 are.
 ///
 /// Russian locations are never chosen by "Auto" (0.5): they answer fastest from
@@ -22,11 +22,31 @@ public static class TermitusLocations
     public static string? AutoCaptionIndex(bool connected, bool transitioning, string? runningIndex, string? candidate)
         => transitioning ? null : connected ? runningIndex : candidate;
 
+    // Exact flag/name pairs issued by the TER subscription builder. Never strip
+    // arbitrary trailing numbers from other names or cities. A manual label using
+    // this exact TER shape intentionally has the same presentation key.
+    private static readonly string[] CountryLabels =
+    [
+        "🇳🇱 Нидерланды", "🇺🇸 США", "🇸🇪 Швеция", "🇩🇪 Германия", "🇫🇷 Франция",
+        "🇬🇧 Великобритания", "🇫🇮 Финляндия", "🇵🇱 Польша", "🇱🇻 Латвия",
+        "🇷🇺 Россия", "🇭🇰 Гонконг", "🇦🇱 Албания", "🇹🇷 Турция",
+    ];
+
     public static string KeyOf(string? remarks)
     {
         var r = (remarks ?? string.Empty).Trim();
         var cut = r.IndexOf(" · ", StringComparison.Ordinal);
-        return cut > 0 ? r[..cut].Trim() : r;
+        var key = cut > 0 ? r[..cut].Trim() : r;
+        foreach (var country in CountryLabels)
+        {
+            if (!key.StartsWith(country + " ", StringComparison.Ordinal)) continue;
+            var ordinal = key.AsSpan(country.Length + 1);
+            // Backend ordinals are positive ASCII integers without leading zeroes.
+            if (ordinal.Length > 0 && ordinal[0] is >= '1' and <= '9'
+                && ordinal.ToString().All(c => c is >= '0' and <= '9'))
+                return country;
+        }
+        return key;
     }
 
     /// <summary>
@@ -151,7 +171,7 @@ public static class TermitusLocations
     {
         if (choice != AutoKey)
         {
-            var loc = locations.FirstOrDefault(l => l.Key == choice);
+            var loc = locations.FirstOrDefault(l => l.Key == KeyOf(choice));
             return loc == null ? null : BestIn(loc, delays);
         }
 
@@ -189,7 +209,7 @@ public static class TermitusLocations
         try
         {
             var path = Utils.GetConfigPath(ChoiceFile);
-            return File.Exists(path) ? File.ReadAllText(path).Trim() : AutoKey;
+            return File.Exists(path) ? KeyOf(File.ReadAllText(path)) : AutoKey;
         }
         catch
         {

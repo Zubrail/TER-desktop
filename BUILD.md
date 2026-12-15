@@ -351,3 +351,24 @@ The P0 probe candidate keeps the existing5second total budget and custom testURL
 Source evidence for the P0 candidate: fourteen new test cases include the actual malformed-batch catch, an actual owned HTTP client with large missing body/200/401/500, real five-second second-sample deadline, caller cancellation, response disposal, delayed queued-owner changes, profile/feed/policy mutation, captured profile isolation, and an owned SOCKS/HTTP measurement whose owner changes before persistence (no ProfileEx or callback write). They do not prove a live remote VPN, privileged TUN, UI rendering or all complex-chain semantics. Local tests use loopback fixtures only and preserve the owner app/profile/proxy. No release artifact is produced here.
 
 Final source candidate validation:533 common tests passed, zero failures/skips; Release osx-arm64 compilation passed with0errors/6existingwarnings. Per-result guards read only the selected profile and its subscription, with full catalog hashing reserved for completion/Connect boundaries; no per-result whole-catalog scan. Full runtime/native mixed-outcome UI acceptance remains pending.
+
+### 15 December 2026 — source clarity local QA candidate
+
+Source worktree: `.wt/desktop-source-clarity-20261214`, based on private 6a0dabf
+(product 429ac6e, public v0.7.3 97351381). Relevant product files were compared
+against public main f5712f3 and matched before editing. Always start from the
+pinned clean upstream 3666fc5; reapplying the full overlay to an already applied
+projection duplicated MainWindow attributes in the first attempt.
+
+Debug build (`dotnet build ... -c Debug -m:1`) and the full existing TUnit runner
+(`dotnet test --project ServiceLib.Tests/ServiceLib.Tests.csproj -c Debug
+--maximum-parallel-tests 1`, from `upstream/v2rayN`) passed: 537/537, no skips.
+The local QA bundle `/private/tmp/TER Source Clarity QA 20261214.app` contains
+that exact Debug host, v2rayN.dll and ServiceLib.dll. It requires DOTNET_ROOT;
+use only a unique TER_TEST_INSTANCE and fresh portable/synthetic data. No owner
+profile was copied. Its 0.7.3 version is local QA metadata, not permission to
+replace immutable public 0.7.3. Keep the existing Mac DMG/signature/updater and
+Windows shared/native/installer/old-profile gates before any future publication;
+latest stays unchanged. Native presentation QA must include narrow Home/Servers
+and the popover, mixed/disabled/manual sources, partial/unknown results and the
+actual-running-versus-queued-selected profile. Android requires its own work.
