@@ -107,7 +107,17 @@ jobs:
       - name: Actual old public profile bootstrap and installed application upgrade
         shell: powershell
         run: |
-          & ./installer/check-windows-old-profile.ps1 -Setup "$env:RUNNER_TEMP\ter-old-profile-artifacts\setup.exe" -OldZip "$env:RUNNER_TEMP\ter-old-profile-artifacts\old.zip"
+          # A valid ZIP from the other approved release must still be rejected.
+          $wrongVersion = if ('${{ matrix.baseline.version }}' -eq '0.6.6') { '0.7.5' } else { '0.6.6' }
+          $rejected = $false
+          try {
+            & ./installer/check-windows-old-profile.ps1 -Setup "$env:RUNNER_TEMP\ter-old-profile-artifacts\setup.exe" -OldZip "$env:RUNNER_TEMP\ter-old-profile-artifacts\old.zip" -OldVersion $wrongVersion
+          } catch {
+            if ($_.Exception.Message -ne 'Old public ZIP hash mismatch') { throw }
+            $rejected = $true
+          }
+          if (!$rejected) { throw 'Wrong baseline hash was accepted' }
+          & ./installer/check-windows-old-profile.ps1 -Setup "$env:RUNNER_TEMP\ter-old-profile-artifacts\setup.exe" -OldZip "$env:RUNNER_TEMP\ter-old-profile-artifacts\old.zip" -OldVersion "${{ matrix.baseline.version }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   protected-tun-path:
     runs-on: windows-2022

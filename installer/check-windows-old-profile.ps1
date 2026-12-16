@@ -1,6 +1,7 @@
 # Actual approved public baseline startup -> actual reviewed setup -> new startup, synthetic data only.
 param([Parameter(Mandatory=$true)][string]$Setup,
-      [Parameter(Mandatory=$true)][string]$OldZip)
+      [Parameter(Mandatory=$true)][string]$OldZip,
+      [ValidateSet("0.6.6", "0.7.5")][string]$OldVersion = "0.6.6")
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $PSVersionTable.PSVersion.Major -ne 5 -or $PSVersionTable.PSEdition -ne 'Desktop') {
     throw 'Requires ephemeral GitHub-hosted Windows runner and Windows PowerShell5.1'
@@ -9,7 +10,7 @@ $profile = Join-Path $env:LOCALAPPDATA 'TeRMiTuS'
 $program = Join-Path $env:LOCALAPPDATA 'Programs\TER'
 $external = Join-Path $env:LOCALAPPDATA 'TER-Installer'
 $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TER'
-$oldRoot = Join-Path $env:RUNNER_TEMP 'ter-public066-profile-gate'
+$oldRoot = Join-Path $env:RUNNER_TEMP ('ter-public-profile-gate-' + $OldVersion)
 $helper = Join-Path $PSScriptRoot 'check-windows-old-profile.py'
 $oldProcess = $null
 $newProcess = $null
@@ -50,7 +51,9 @@ try {
     foreach ($path in @($profile,$program,$external,$registry,$oldRoot)) {
         Check (!(Test-Path -LiteralPath $path)) 'Runner is not pristine; refusing existing TER state'
     }
-    Check ((Get-FileHash -LiteralPath $OldZip).Hash -eq '18c622ce4969950dc18545771b309f00f8d24792018c43f37132478d8b23377e') 'Old public ZIP hash mismatch'
+    $approvedOld = @{ '0.6.6' = '18c622ce4969950dc18545771b309f00f8d24792018c43f37132478d8b23377e'; '0.7.5' = 'f8f317143425aaa81e7f1b1fcea416e79d34ff22b4cab7e2c10ceb97fa6b66ee' }
+    Check ($approvedOld.ContainsKey($OldVersion)) 'Unapproved old public baseline'
+    Check ((Get-FileHash -LiteralPath $OldZip).Hash -eq $approvedOld[$OldVersion]) 'Old public ZIP hash mismatch'
     Expand-Archive -LiteralPath $OldZip -DestinationPath $oldRoot
     $oldExe = Join-Path $oldRoot 'TER\TER.exe'
     Check (Test-Path -LiteralPath (Join-Path $oldRoot 'TER\NotStoreConfigHere.txt')) 'Missing old shared-profile marker'
