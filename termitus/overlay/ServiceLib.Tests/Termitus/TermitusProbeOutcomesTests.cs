@@ -61,6 +61,46 @@ public class TermitusProbeOutcomesTests
     }
 
     [Test]
+    public async Task SynchronousSendReturningAfterWholeBudgetIsRejected()
+    {
+        var result = await TermitusRealPing.SampleAsync(new Uri("https://www.gstatic.com/generate_204"), (_, _) => {
+            Thread.Sleep(Global.LocalFetch + TimeSpan.FromMilliseconds(100));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        });
+        await Assert.That(result).IsEqualTo(-1);
+    }
+
+    [Test]
+    public async Task FirstResponseIgnoringCancellationAfterInternalDeadlineIsRejected()
+    {
+        var calls = 0;
+        var result = await TermitusRealPing.SampleAsync(new Uri("https://www.gstatic.com/generate_204"), async (_, ct) => {
+            calls++;
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = ct.Register(() => cancelled.TrySetResult());
+            await cancelled.Task; // Simulates HTTP completion/continuation arriving after cancellation.
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        });
+        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(result).IsEqualTo(-1);
+    }
+
+    [Test]
+    public async Task LateSecondSuccessfulResponseDoesNotReplaceFirstConfirmedSample()
+    {
+        var calls = 0;
+        var result = await TermitusRealPing.SampleAsync(new Uri("https://www.gstatic.com/generate_204"), async (_, ct) => {
+            if (++calls == 1) return new HttpResponseMessage(HttpStatusCode.NoContent);
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = ct.Register(() => cancelled.TrySetResult());
+            await cancelled.Task;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        });
+        await Assert.That(calls).IsEqualTo(2);
+        await Assert.That(result > 0 && result < 5000).IsTrue();
+    }
+
+    [Test]
     public async Task ExplicitCancellationAfterFirstResponseDoesNotReturnLateSuccess()
     {
         using var cancel = new CancellationTokenSource(); var calls = 0; var cancelled = false;

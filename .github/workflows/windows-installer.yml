@@ -67,6 +67,14 @@ jobs:
   old-public-profile:
     if: ${{ !inputs.tun_only }}
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline:
+          - version: '0.6.6'
+            sha256: '18c622ce4969950dc18545771b309f00f8d24792018c43f37132478d8b23377e'
+          - version: '0.7.5'
+            sha256: 'f8f317143425aaa81e7f1b1fcea416e79d34ff22b4cab7e2c10ceb97fa6b66ee'
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -79,6 +87,8 @@ jobs:
           SETUP_SHA: ${{ inputs.setup_sha256 }}
           PAYLOAD_URL: ${{ inputs.payload_url }}
           PAYLOAD_SHA: ${{ inputs.payload_sha256 }}
+          OLD_VERSION: ${{ matrix.baseline.version }}
+          OLD_SHA: ${{ matrix.baseline.sha256 }}
         run: |
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
@@ -89,8 +99,11 @@ jobs:
           New-Item -ItemType Directory -Path $base | Out-Null
           Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri $uri -OutFile "$base\setup.exe"
           if ((Get-FileHash "$base\setup.exe").Hash -ne $env:SETUP_SHA) { throw 'Setup hash mismatch' }
-          Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri 'https://termitus.online/app/TER-0.6.6-win-x64.zip' -OutFile "$base\old.zip"
-          if ((Get-FileHash "$base\old.zip").Hash -ne '18c622ce4969950dc18545771b309f00f8d24792018c43f37132478d8b23377e') { throw 'Old public ZIP hash mismatch' }
+          $approvedOld = @{ '0.6.6' = '18c622ce4969950dc18545771b309f00f8d24792018c43f37132478d8b23377e'; '0.7.5' = 'f8f317143425aaa81e7f1b1fcea416e79d34ff22b4cab7e2c10ceb97fa6b66ee' }
+          if (!$approvedOld.ContainsKey($env:OLD_VERSION) -or $approvedOld[$env:OLD_VERSION] -cne $env:OLD_SHA) { throw 'Unapproved old public baseline' }
+          $oldUri = [Uri]("https://termitus.online/app/TER-{0}-win-x64.zip" -f $env:OLD_VERSION)
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri $oldUri -OutFile "$base\old.zip"
+          if ((Get-FileHash "$base\old.zip").Hash -ne $env:OLD_SHA) { throw 'Old public ZIP hash mismatch' }
       - name: Actual old public profile bootstrap and installed application upgrade
         shell: powershell
         run: |

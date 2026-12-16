@@ -1,4 +1,4 @@
-# Actual public0.6.6 startup -> actual reviewed setup -> new startup, synthetic data only.
+# Actual approved public baseline startup -> actual reviewed setup -> new startup, synthetic data only.
 param([Parameter(Mandatory=$true)][string]$Setup,
       [Parameter(Mandatory=$true)][string]$OldZip)
 $ErrorActionPreference = 'Stop'
@@ -63,7 +63,7 @@ try {
     $oldProcess = Start-And-Wait $oldExe 'generated'
     Stop-Owned $oldProcess $oldExe
     Check (Probe 'verify') 'Old public application did not preserve its synthetic manual profile'
-    Write-Output 'PASS: exact public0.6.6 bootstrap created schema and loaded the TEST-NET manual profile'
+    Write-Output 'PASS: exact approved public baseline bootstrap created schema and loaded the TEST-NET manual profile'
     $db = Join-Path $profile 'guiConfigs\guiNDB.db'
     $before = (Get-FileHash -LiteralPath $db).Hash
     $install = Start-Process -FilePath $Setup -ArgumentList '/S' -PassThru

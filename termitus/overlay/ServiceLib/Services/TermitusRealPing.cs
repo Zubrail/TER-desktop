@@ -28,6 +28,7 @@ public static class TermitusRealPing
     {
         using var timeout = new CancellationTokenSource(Global.LocalFetch);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var budget = Stopwatch.StartNew();
         var best = -1;
         try
         {
@@ -36,6 +37,8 @@ public static class TermitusRealPing
                 var timer = Stopwatch.StartNew();
                 using var response = await send(target, linked.Token).ConfigureAwait(false);
                 timer.Stop();
+                linked.Token.ThrowIfCancellationRequested(); // Never accept a response completed after the total deadline.
+                if (budget.Elapsed >= Global.LocalFetch) break; // Timer callbacks can themselves be delayed.
                 if (ExpectedResponse(target, response))
                 {
                     var ms = (int)Math.Clamp(timer.ElapsedMilliseconds, 1, int.MaxValue);
