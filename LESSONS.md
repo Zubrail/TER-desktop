@@ -381,3 +381,34 @@ The internal script test is excluded with the internal snapshot tool from export
 ### 15 December 2026 — retain accepted public Windows fixtures for 0.7.5
 
 The private 0.7.4 source-clarity branch retained the earlier Windows fixture while public ced0c19 already contained bounded live-core snapshot and deterministic owned-exit corrections used by its accepted native run. Before 0.7.5 public publication, restore those two exact public installer fixture files, preserving the public first-parent history. No application/installer payload bytes change from this source alignment. Failed orphan snapshot output was never published; a full public parent bundle and the fail-closed exporter are required.
+
+
+### 16 December 2026 — reject real-ping responses arriving after the internal deadline
+
+Owner reported Windows Auto retrying until a working path and displayed200→15000ms.
+No logs/native reproduction establishes cause or a075 regression. Picker's ordinary
+GET-to-headers budget is5seconds, failures=-1; queue/core-start are outside its timer.
+SampleAsync awaited HTTP then accepted success without rechecking the linked internal
+deadline. Cooperative cancellation or delayed continuation can therefore return a
+late successful response. Check linked cancellation immediately after await, before
+recording it. Internal timeout still retains an earlier confirmed first sample;
+external cancellation still propagates. No Auto/recovery/tunnel setting changes.
+
+Two real-deadline synthetic regressions ignore cancellation and return204 after
+the internal token cancels: first late answer rejected; first timely answer retained
+when second is late. Old source fails1/542 (541pass), corrected source542/542pass,
+zero skips, hostmacOSarm64. This is a measurement correctness fix, not proof of the
+owner network's cause, improved throughput, or native Windows acceptance.
+
+Follow-up review: token cancellation callbacks may themselves be scheduled late.
+Also reject successful responses when the monotonic whole-sample stopwatch has
+reached the same5second budget. Earlier confirmed positives remain; external
+cancellation still throws. No claim that timer starvation caused the owner's
+observation. Initial unpublished076 artifacts are retained separately; rebuild
+all final bytes after this source correction before publication.
+
+16 December 2026 — coordinated core preference candidate (not published)
+
+Admission holds stop new credentials, but do not drain existing Auto candidates. Reuse schema1 auto-hints with optional preferred_profile_keys, independent of observed pressure penalties. Only unique wire identities in the exact issuing feed group can map to preferred profiles. Invalid/absent/expired metadata preserves prior behavior; manual choices remain unchanged. Idle Auto prefers an answering core after the existing awaited full-probe attempt, then retains measured legacy fallback. It must not choose an early legacy partial result before that attempt completes.
+
+Recovery uses the same policy, including the forced alternate after a live core fails despite a positive previous probe. Cache is in-memory only, bounded by server expiry, a six-minute monotonic cap, and exact profile-ID/wire-key/feed-URL snapshots. A later recovery may refresh expired hints under the existing two-second origin-only request budget and post-await epoch/profile/feed checks. Metadata does not trigger a healthy live switch. Native Windows/Mac and coordinated backend/Android release acceptance remain separate from common source tests; no version or artifact publication is included here.

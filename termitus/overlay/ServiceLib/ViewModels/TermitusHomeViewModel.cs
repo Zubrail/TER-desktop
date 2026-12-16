@@ -1018,7 +1018,9 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             NoteTransportKinds(profiles);
         }
         if (stillCurrent?.Invoke() == false) return null;
-        var best = TermitusLocations.Pick(_choice, _locations, _delays, PreferredTransport());
+        var corePreference = await CurrentCorePreferenceAsync();
+        if (stillCurrent?.Invoke() == false) return null;
+        var best = TermitusAutoPressure.Pick(_choice, _locations, _delays, PreferredTransport(), new Dictionary<string, int>(), corePreference);
         Logging.SaveLog($"{_tag}: choice='{_choice}' -> {best}");
         if (best.IsNullOrEmpty())
         {
@@ -1215,10 +1217,12 @@ public partial class TermitusHomeViewModel : MyReactiveObject
                 // (always on fix 3; on fix 2 only when its own test did not answer either).
                 var stillBest = picked == null || picked.IndexId == before;
                 var answers = before.IsNotEmpty() && _delays.TryGetValue(before, out var ms) && ms > 0;
-                if (stillBest && (!answers || d.Attempt >= 3) && PickAnotherServer(before) is { } other)
+                if (stillBest && (!answers || d.Attempt >= 3))
                 {
+                    var corePreference = await CurrentCorePreferenceAsync();
                     if (stillCurrent?.Invoke() == false) return;
-                    await ConfigHandler.SetDefaultServerIndex(_config, other);
+                    if (PickAnotherServer(before, corePreference) is { } other)
+                        await ConfigHandler.SetDefaultServerIndex(_config, other);
                 }
             }
 
@@ -1328,18 +1332,9 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     }
 
     /// <summary>The fastest server that answered its last test, not the failed one; another country first, Russia last.</summary>
-    private string? PickAnotherServer(string? current)
-    {
-        var all = _locations.SelectMany(l => l.IndexIds.Select(id => (l, id))).ToList();
-        var curLoc = all.FirstOrDefault(x => x.id == current).l;
-        var preferred = PreferredTransport();
-        return all.Where(x => x.id != current && _delays.TryGetValue(x.id, out var ms) && ms > 0)
-            .OrderBy(x => x.l.IsRussia ? 2 : x.l == curLoc ? 1 : 0)
-            .ThenBy(x => preferred != null && !preferred(x.id) ? 1 : 0)
-            .ThenBy(x => _delays[x.id])
-            .Select(x => x.id)
-            .FirstOrDefault();
-    }
+    private string? PickAnotherServer(string? current, IReadOnlySet<string>? corePreference = null)
+        => TermitusAutoPressure.PickOther(current, _choice, _locations, _delays, PreferredTransport(),
+            corePreference ?? new HashSet<string>());
 
     private async Task AnnounceSwitchAsync()
     {
