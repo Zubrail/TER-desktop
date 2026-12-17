@@ -9,6 +9,7 @@ public static class TermitusAutoPressure
     public sealed record Profile(string IndexId, string Group, string? Key);
     public sealed record Feed(string Group, string Url);
     public static readonly TimeSpan Budget = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan AdvisoryClockSkew = TimeSpan.FromSeconds(5);
 
     public sealed record Selection(string ExpectedIndexId, Func<bool> Current, Func<bool>? StartedCurrent = null)
     {
@@ -75,7 +76,7 @@ public static class TermitusAutoPressure
             if (root.GetProperty("schema").GetInt32() != 1) return result;
             var generated = root.GetProperty("generated_at").GetDateTimeOffset();
             var expires = root.GetProperty("expires_at").GetDateTimeOffset();
-            if (generated > now || expires <= now || expires <= generated || expires - generated > TimeSpan.FromMinutes(6)) return result;
+            if (generated - now > AdvisoryClockSkew || expires <= now || expires <= generated || expires - generated > TimeSpan.FromMinutes(6)) return result;
             var duplicates = new HashSet<string>(StringComparer.Ordinal);
             foreach (var hint in root.GetProperty("hints").EnumerateArray())
             {
@@ -104,7 +105,7 @@ public static class TermitusAutoPressure
             if (root.GetProperty("schema").GetInt32() != 1) return result;
             var generated = root.GetProperty("generated_at").GetDateTimeOffset();
             var expires = root.GetProperty("expires_at").GetDateTimeOffset();
-            if (generated > now || expires <= now || expires <= generated || expires - generated > TimeSpan.FromMinutes(6)) return result;
+            if (generated - now > AdvisoryClockSkew || expires <= now || expires <= generated || expires - generated > TimeSpan.FromMinutes(6)) return result;
             if (!root.TryGetProperty("preferred_profile_keys", out var keys) || keys.ValueKind != JsonValueKind.Array || keys.GetArrayLength() > 64) return result;
             foreach (var item in keys.EnumerateArray())
             {

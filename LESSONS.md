@@ -412,3 +412,14 @@ all final bytes after this source correction before publication.
 Admission holds stop new credentials, but do not drain existing Auto candidates. Reuse schema1 auto-hints with optional preferred_profile_keys, independent of observed pressure penalties. Only unique wire identities in the exact issuing feed group can map to preferred profiles. Invalid/absent/expired metadata preserves prior behavior; manual choices remain unchanged. Idle Auto prefers an answering core after the existing awaited full-probe attempt, then retains measured legacy fallback. It must not choose an early legacy partial result before that attempt completes.
 
 Recovery uses the same policy, including the forced alternate after a live core fails despite a positive previous probe. Cache is in-memory only, bounded by server expiry, a six-minute monotonic cap, and exact profile-ID/wire-key/feed-URL snapshots. A later recovery may refresh expired hints under the existing two-second origin-only request budget and post-await epoch/profile/feed checks. Metadata does not trigger a healthy live switch. Native Windows/Mac and coordinated backend/Android release acceptance remain separate from common source tests; no version or artifact publication is included here.
+
+17 December2026 — bounded advisory clock skew
+
+The owned Android native clock was877ms behind the server. An HTTP200 core
+preference response was rejected as future metadata; desktop used the same
+zero-skew envelope rule. Permit generated_at at most5seconds ahead for this
+advisory metadata only. Expiry remains absolute, observed_at<=generated_at and
+server lifetime<=6minutes remain enforced. The in-memory snapshot still rejects
+wall-clock rollback and is capped by six monotonic minutes; no cache expiry is
+extended. A real877ms/5000ms/5001ms regression failed1/548 before this fix. Manual
+choice, ownership, stale-cache behavior and healthy-session retention stay intact.

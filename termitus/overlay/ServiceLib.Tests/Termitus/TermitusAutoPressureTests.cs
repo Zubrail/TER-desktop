@@ -49,7 +49,7 @@ public class TermitusAutoPressureTests
     {
         await Assert.That(TermitusAutoPressure.Parse(Document("[" + Hint(Key) + "]"), Now)[Key]).IsEqualTo(50);
         string[] invalid = ["{}", "bad-json", Document("[" + Hint(Key) + "]", expires: Now),
-            Document("[" + Hint(Key) + "]", generated: Now.AddSeconds(1)),
+            Document("[" + Hint(Key) + "]", generated: Now.AddMilliseconds(5001)),
             Document("[" + Hint(Key) + "]", expires: Now.AddMinutes(7)),
             Document("[" + Hint(Key, observed: Now.AddMinutes(-7)) + "]"),
             Document("[" + Hint(Key, penalty: 500) + "]"),

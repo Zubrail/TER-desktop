@@ -59,4 +59,19 @@ public class TermitusCorePreferenceTests
             (_, _) => { current = false; return Task.FromResult<string?>(Document(new[] { a })); }, Now, (keys, _) => mapped = keys);
         await Assert.That(mapped.Count).IsEqualTo(0);
     }
+    [Test]
+    public async Task AdvisoryClockSkewIsBoundedWithoutChangingExpiry()
+    {
+        var key = new string('a',64);
+        foreach (var skew in new[] {877,5000,5001})
+        {
+            var generated = Now.AddMilliseconds(skew);
+            var doc = System.Text.Json.JsonSerializer.Serialize(new {
+                schema=1, generated_at=generated, expires_at=generated.AddMinutes(6),
+                preferred_profile_keys=new[]{key}, hints=new[]{new {profile_key=key,pressure="normal",penalty_ms=0,observed_at=generated}} });
+            await Assert.That(TermitusAutoPressure.ParsePreferred(doc,Now).Count).IsEqualTo(skew<=5000?1:0);
+            await Assert.That(TermitusAutoPressure.Parse(doc,Now).Count).IsEqualTo(skew<=5000?1:0);
+            await Assert.That(TermitusAutoPressure.ParsePreferred(doc,generated.AddMinutes(6)).Count).IsEqualTo(0);
+        }
+    }
 }
