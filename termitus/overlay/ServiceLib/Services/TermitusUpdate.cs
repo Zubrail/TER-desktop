@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("ServiceLib.Tests")]
+
 namespace ServiceLib.Services;
 
 /// <summary>
@@ -181,7 +183,9 @@ public static class TermitusUpdateManifest
     /// Parses and verifies a manifest. Never throws. A manifest is accepted ONLY if the signature
     /// verifies under <paramref name="publicKey"/>; "no key" is its own status.
     /// </summary>
-    public static TermitusUpdateCheck Evaluate(string? json, byte[]? publicKey, string currentVersion, string? platformKey)
+    // Internal only to preserve immutable historical v1 vector tests. The ONLY
+    // runtime caller is Evaluate below, AFTER strict v2/freshness validation.
+    internal static TermitusUpdateCheck EvaluateLegacy(string? json, byte[]? publicKey, string currentVersion, string? platformKey)
     {
         if (publicKey == null)
         {
@@ -247,6 +251,54 @@ public static class TermitusUpdateManifest
         {
             return new(TermitusUpdateStatus.Invalid, null, "malformed");
         }
+    }
+
+    public const string MagicV2 = "TER-DESKTOP-UPDATE-2";
+    public static byte[] CanonicalMessageV2(string version, string notes, IReadOnlyDictionary<string,string> urls,
+        IReadOnlyDictionary<string,string> hashes, long issued, long expires)
+    {
+        string Field(string name, long value)
+        {
+            var text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return $"{name}:{text.Length}:{text}\n";
+        }
+        return Encoding.UTF8.GetBytes(MagicV2 + "\n" + Field("issued_at", issued) + Field("expires_at", expires)
+            + Encoding.UTF8.GetString(CanonicalMessage(version, notes, urls, hashes)));
+    }
+
+    // Pure test clock argument; production CheckAsync never supplies a clock or config override.
+    public static TermitusUpdateCheck Evaluate(string? json, byte[]? publicKey, string currentVersion,
+        string? platformKey, DateTimeOffset? now = null)
+    {
+        if (publicKey == null) return new(TermitusUpdateStatus.NoKey);
+        if (string.IsNullOrEmpty(json) || json.Length > MaxManifestBytes)
+            return new(TermitusUpdateStatus.Invalid, null, "empty or too large");
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("issued_at", out var i) || !root.TryGetProperty("expires_at", out var e)
+                || !i.TryGetInt64(out var issued) || !e.TryGetInt64(out var expires)
+                || issued < 0 || expires <= issued || expires - issued > 30L * 24 * 60 * 60)
+                return new(TermitusUpdateStatus.Invalid, null, "invalid validity");
+            var utc = (now ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
+            if (issued > utc + 300 || expires <= utc)
+                return new(TermitusUpdateStatus.Invalid, null, "stale or future");
+            string Str(JsonElement obj, string name) => obj.TryGetProperty(name,out var p)
+                && p.ValueKind == JsonValueKind.String ? p.GetString() ?? "" : "";
+            var urls = PlatformKeys.ToDictionary(k=>k,k=>Str(root,"url_"+k));
+            var hashes = new Dictionary<string,string>();
+            if (root.TryGetProperty("sha256",out var h) && h.ValueKind == JsonValueKind.Object)
+                foreach(var k in PlatformKeys) hashes[k]=Str(h,k).Trim().ToLowerInvariant();
+            var sig = TryBase64(Str(root,"signature_v2"),64);
+            if (sig == null || !TermitusEd25519.Verify(publicKey,
+                CanonicalMessageV2(Str(root,"version"),Str(root,"notes_ru"),urls,hashes,issued,expires),sig))
+                return new(TermitusUpdateStatus.Invalid,null,"bad desktop v2 signature");
+            // Legacy signature remains required, preserving the exact deployed-client contract.
+            return EvaluateLegacy(json, publicKey, currentVersion, platformKey);
+        }
+        catch(Exception ex) when(ex is JsonException or ArgumentException or InvalidOperationException)
+        { return new(TermitusUpdateStatus.Invalid,null,"malformed v2"); }
     }
 
     public static bool IsHex64(string? s) => s is { Length: 64 } && s.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');

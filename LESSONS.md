@@ -423,3 +423,23 @@ server lifetime<=6minutes remain enforced. The in-memory snapshot still rejects
 wall-clock rollback and is capped by six monotonic minutes; no cache expiry is
 extended. A real877ms/5000ms/5001ms regression failed1/548 before this fix. Manual
 choice, ownership, stale-cache behavior and healthy-session retention stay intact.
+
+17 December2026 — L66 and L70 updater release gates
+
+Desktop0.8.2 requires both the unchanged legacy update signature and a separate
+domain-bound TER-DESKTOP-UPDATE-2 signature under the existing Desktop authority.
+The v2 message adds integral Unix issued_at/expires_at, positive lifetime at most
+30days, at most5minutes future issuance and absolute expiry. Old074/075 continue
+verifying their byte-identical v1 payload/signature; new082 never falls back to
+v1. Existing historical v1 vectors are exercised through an internal validation
+core exposed only to the test assembly; production reaches it only after v2.
+The signer uses the existing key and emits both signatures; no new trust/key is
+introduced. Operators must refresh a still-current signed manifest before its
+expiry rather than treating an old signature as timeless authority.
+
+L70 now fails release_ter.sh before any signing/upload/source push, including
+resumed --from and dry-run, unless the canonical per-platform checklist passes.
+The existing plain checker is reused. TER_CANONICAL_LESSONS and
+TER_LESSONS_CHECKLIST select the reviewed canonical file/checklist; TODO/FAIL or
+missing entries block. A filled checklist is evidence, not an exemption from
+native Mac/Windows/update/rollback gates. No row is marked OK automatically.

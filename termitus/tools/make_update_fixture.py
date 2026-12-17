@@ -8,14 +8,14 @@ Builds a throw-away update set for LIVE checks of the TER updater against fake_b
   OUTDIR/installed/TER.app           the "installed" app the update swaps (marker file "old")
 Prints the env for the test instance: TER_TEST_UPDATE_URL / _PUBKEY / _TARGET.  macOS only (hdiutil).
 """
-import argparse, base64, json, os, shutil, subprocess, sys
+import argparse, base64, json, os, shutil, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sign_release as sr
 
 ap = argparse.ArgumentParser()
 ap.add_argument("outdir")
 ap.add_argument("--version", default="0.6.1")
-ap.add_argument("--variant", default="valid", choices=["valid", "tampered", "same", "badhash"])
+ap.add_argument("--variant", default="valid", choices=["valid", "tampered", "same", "badhash", "legacy-only", "stale"])
 ap.add_argument("--port", default="18080")
 a = ap.parse_args()
 out = os.path.abspath(a.outdir)
@@ -53,6 +53,13 @@ if a.variant == "badhash":
 sig = sr.sign(seed, sr.canonical(version, notes, urls, hashes))
 shown_notes = notes + "\n— (подмена)" if a.variant == "tampered" else notes   # signed one text, published another
 doc = {"version": version, "notes_ru": shown_notes, "url_mac_arm64": urls["mac_arm64"], "sha256": hashes, "signature": base64.b64encode(sig).decode()}
+# Keep v1 for installed legacy clients; current clients must also validate fresh v2.
+if a.variant != "legacy-only":
+    issued = int(time.time()) - (31 * 86400 if a.variant == "stale" else 0)
+    expires = issued + 30 * 86400
+    doc.update(issued_at=issued, expires_at=expires,
+        signature_v2=base64.b64encode(sr.sign(seed,
+            sr.canonical_v2(version, notes, urls, hashes, issued, expires))).decode())
 open(os.path.join(out, "app", "latest.json"), "w", encoding="utf-8").write(json.dumps(doc, ensure_ascii=False, indent=2) + "\n")
 print(f"APP_DIR={out}/app")
 print(f"TER_TEST_UPDATE_URL={base}latest.json")

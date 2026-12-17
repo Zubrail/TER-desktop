@@ -76,7 +76,7 @@ public class Termitus06Tests
     [Test]
     public async Task Manifest_Signed_NewerVersion_IsOffered()
     {
-        var r = TermitusUpdateManifest.Evaluate(Manifest("0.6.1", Sig_Good), Pub, "0.6.0", "mac_arm64");
+        var r = TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", Sig_Good), Pub, "0.6.0", "mac_arm64");
         await Assert.That(r.Status).IsEqualTo(TermitusUpdateStatus.Available);
         await Assert.That(r.Info!.Version).IsEqualTo("0.6.1");
         await Assert.That(r.Info.Url).IsEqualTo(Url);
@@ -89,12 +89,12 @@ public class Termitus06Tests
     {
         var pub = Pub;
         // notes, version, url, sha256 changed after signing
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.1", Sig_Good, notes: Notes + "!"), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.9.9", Sig_Good), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.1", Sig_Good, url: "https://evil.example/TER.dmg"), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.1", Sig_Good, sha: new string('0', 64)), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", Sig_Good, notes: Notes + "!"), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.9.9", Sig_Good), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", Sig_Good, url: "https://evil.example/TER.dmg"), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", Sig_Good, sha: new string('0', 64)), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
         // the signature of the mac_arm64 file cannot be moved to the x64 slot
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.1", Sig_Good, plat: "mac_x64"), pub, "0.6.0", "mac_x64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", Sig_Good, plat: "mac_x64"), pub, "0.6.0", "mac_x64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
     }
 
     [Test]
@@ -102,29 +102,29 @@ public class Termitus06Tests
     {
         var pub = Pub;
         var unsigned = "{\"version\":\"0.6.1\",\"notes_ru\":\"x\",\"url_mac_arm64\":\"" + Url + "\",\"sha256\":{\"mac_arm64\":\"" + Sha + "\"}}";
-        await Assert.That(TermitusUpdateManifest.Evaluate(unsigned, pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.1", "AAAA"), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(unsigned, pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", "AAAA"), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
         var otherKey = Convert.FromHexString("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c");
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.1", Sig_Good), otherKey, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", Sig_Good), otherKey, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
         foreach (var junk in new[] { "", "not json", "[]", "{", "null" })
         {
-            await Assert.That(TermitusUpdateManifest.Evaluate(junk, pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+            await Assert.That(TermitusUpdateManifest.EvaluateLegacy(junk, pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
         }
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.1", Sig_Good), null, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.NoKey);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", Sig_Good), null, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.NoKey);
     }
 
     [Test]
     public async Task Manifest_OldSameVersion_PlatformGaps_And_UnsafeLinks()
     {
         var pub = Pub;
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.5.0", Sig_Old), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.UpToDate); // no downgrade
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.0", Sig_Same), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.UpToDate);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.5.0", Sig_Old), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.UpToDate); // no downgrade
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.0", Sig_Same), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.UpToDate);
         // signed, newer, but only a Windows file: nothing for a Mac
         var win = Manifest("0.6.1", Sig_WinOnly, url: "https://termitus.online/app/TER-win.zip", sha: string.Concat(Enumerable.Repeat("cd", 32)), plat: "win_x64");
-        await Assert.That(TermitusUpdateManifest.Evaluate(win, pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.UpToDate);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(win, pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.UpToDate);
         // signed but http:// / without a sha256 -> refused even though the signature is fine
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.1", Sig_HttpUrl, url: "http://termitus.online/app/TER.dmg"), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
-        await Assert.That(TermitusUpdateManifest.Evaluate(Manifest("0.6.1", Sig_NoHash, sha: null), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", Sig_HttpUrl, url: "http://termitus.online/app/TER.dmg"), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
+        await Assert.That(TermitusUpdateManifest.EvaluateLegacy(Manifest("0.6.1", Sig_NoHash, sha: null), pub, "0.6.0", "mac_arm64").Status).IsEqualTo(TermitusUpdateStatus.Invalid);
     }
 
     [Test]

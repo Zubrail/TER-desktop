@@ -21,7 +21,7 @@ The signed message is the length-prefixed text documented in TermitusUpdate.cs (
     "TER-UPDATE-1\\n" + for each of version, notes_ru, url_mac_arm64, url_mac_x64, url_win_x64,
     sha256_mac_arm64, sha256_mac_x64, sha256_win_x64:   "<name>:<utf8 byte length>:<value>\\n"   (absent = "")
 """
-import argparse, base64, hashlib, json, os, re, secrets, stat, subprocess, sys
+import argparse, base64, hashlib, json, os, re, secrets, stat, subprocess, sys, time
 from pathlib import Path
 
 # ---------------------------------------------------------------- Ed25519 (RFC 8032 reference algorithm)
@@ -132,6 +132,19 @@ def canonical(version, notes, urls, hashes):
     return out.encode("utf-8")
 
 
+def canonical_v2(version, notes, urls, hashes, issued, expires):
+    fields = "TER-DESKTOP-UPDATE-2\n"
+    for name,value in (("issued_at",issued),("expires_at",expires)):
+        text=str(value); fields += f"{name}:{len(text.encode('utf-8'))}:{text}\n"
+    return fields.encode('utf-8') + canonical(version,notes,urls,hashes)
+
+def valid_times(doc, now=None):
+    issued, expires = doc.get('issued_at'), doc.get('expires_at')
+    now = int(time.time()) if now is None else now
+    return (type(issued) is int and type(expires) is int and issued >= 0
+        and 0 < expires-issued <= 30*24*60*60 and issued <= now+300 and expires > now)
+
+
 def sha256_file(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -195,6 +208,10 @@ def cmd_sign(a):
         if k in urls: doc["url_" + k] = urls[k]
     doc["sha256"] = {k: hashes[k] for k in PLATFORMS if k in hashes}
     doc["signature"] = base64.b64encode(sig).decode()
+    doc["issued_at"] = int(time.time())
+    doc["expires_at"] = doc["issued_at"] + 30*24*60*60
+    doc["signature_v2"] = base64.b64encode(sign(seed, canonical_v2(a.version,notes,urls,hashes,
+        doc["issued_at"],doc["expires_at"]))).decode()
     Path(a.out).write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {a.out}: version {a.version}, files: {', '.join(urls)}")
     print("upload the binaries first, latest.json LAST.")
@@ -206,7 +223,10 @@ def cmd_verify(a):
     hashes = {k: (doc.get("sha256") or {}).get(k, "") for k in PLATFORMS}
     msg = canonical(doc.get("version", ""), doc.get("notes_ru", ""), urls, hashes)
     ok = verify(base64.b64decode(a.pubkey), msg, base64.b64decode(doc.get("signature", "")))
-    print("OK: signature valid" if ok else "BAD: signature does not verify")
+    ok = ok and valid_times(doc) and verify(base64.b64decode(a.pubkey),
+        canonical_v2(doc.get("version",""),doc.get("notes_ru",""),urls,hashes,
+                     doc.get("issued_at"),doc.get("expires_at")),base64.b64decode(doc.get("signature_v2","")))
+    print("OK: legacy + fresh desktop v2 signatures valid" if ok else "BAD: signature or validity does not verify")
     sys.exit(0 if ok else 1)
 
 

@@ -34,6 +34,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 V="$(cat "$HERE/VERSION")"
+# L70: fail before signing/upload/push even when resuming with --from or --dry-run.
+LESSONS="${TER_CANONICAL_LESSONS:-$HERE/../termitus-platform/docs/LESSONS.md}"
+CHECKLIST="${TER_LESSONS_CHECKLIST:-$HERE/dist/lessons_check_$V.md}"
+[ -f "$LESSONS" ] && [ -f "$CHECKLIST" ] || { echo "REFUSING: canonical lessons/checklist missing" >&2; exit 1; }
+python3 "$TOOLS/lessons_gate.py" check --lessons "$LESSONS" --platforms mac,win,server,site --file "$CHECKLIST"
 DMG="$HERE/dist/TER-$V-osx-arm64.dmg"
 ZIP="$HERE/dist/TER-$V-win-x64.zip"
 say() { printf '\n== %s\n' "$*"; }
