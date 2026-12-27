@@ -57,10 +57,10 @@ from pathlib import Path
 import sys
 p = Path(sys.argv[1])
 s = p.read_text()
-a = s.index('    public async Task AppExitAsync(bool needShutdown)')
+a = s.rfind('    public async Task', 0, s.index(' AppExitAsync(bool needShutdown)'))
 b = s.index('\n    public void Shutdown', a)
 method = s[a:b]
-if 'TER quit: cleanup belongs to finally' not in method:
+if 'TER quit: cleanup belongs to finally' not in method and '// TER confirmed stop contract' not in s:
     old = '            await CoreManager.Instance.CoreStop();\n            StatisticsManager.Instance.Close();\n'
     end_log = '            Logging.SaveLog("AppExitAsync End");\n'
     anchor = '        finally\n        {\n'
@@ -427,7 +427,7 @@ if 'TermitusCoreRunFor' not in s:
     s = s.replace(anchor, anchor + '\n        _termitusRunningCore.Stopped(); // invalidate proof before any asynchronous shutdown')
     p.write_text(s)
 assert s.count('_termitusRunningCore.Started(') == 1
-assert s.count('_termitusRunningCore.Stopped(') == 1
+assert s.count('_termitusRunningCore.Stopped(') == 1 or '// TER confirmed stop contract' in s
 PYCORE
 
 # ---- TER 0.6.4: macOS TUN core through the OS authorization dialog (TermitusMacCore) ----
@@ -442,6 +442,49 @@ if [ -f "$PS" ] && ! grep -q "protected ProcessService()" "$PS"; then
     || { echo "ОШИБКА: не удалось пропатчить ProcessService"; exit 1; }
   note "ProcessService: virtual-члены для TermitusMacProcess"
 fi
+# BEGIN TER PROCESS STOP
+# Stop may succeed only after exit of the same tracked Process is confirmed.
+PS_STOP="$ROOT/ServiceLib/Services/ProcessService.cs"
+backup "$PS_STOP"
+python3 - "$PS_STOP" <<'PYSTOP'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+a = s.index('    public virtual async Task StopAsync()')
+b = s.index('    private void RegisterEventHandlers()', a)
+method = s[a:b]
+if 'TER tracked process exit confirmation' not in method:
+    if method.count('await Task.Delay(100);') != 1 or method.count('_process.Kill(true);') != 1:
+        raise SystemExit('ERROR: ProcessService.StopAsync upstream anchors changed')
+    replacement = '''    public virtual async Task StopAsync()
+    {
+        if (_process.HasExited) return;
+        if (_process.StartInfo.RedirectStandardOutput)
+        {
+            try { _process.CancelOutputRead(); } catch { }
+            try { _process.CancelErrorRead(); } catch { }
+        }
+        // Preserve the existing targeted tree/plain Kill attempts, including exit races.
+        try { if (Utils.IsNonWindows()) _process.Kill(true); } catch { }
+        try { _process.Kill(); } catch { }
+
+        // TER tracked process exit confirmation: a signal request is not an exit receipt.
+        using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try { await _process.WaitForExitAsync(wait.Token); }
+        catch (OperationCanceledException)
+        {
+            // Redirected output may remain open after the tracked process exited.
+            if (!_process.HasExited) throw new TimeoutException("Tracked core exit was not confirmed.");
+        }
+        if (!_process.HasExited) throw new InvalidOperationException("Tracked core exit was not confirmed.");
+    }
+
+'''
+    p.write_text(s[:a] + replacement + s[b:])
+PYSTOP
+# END TER PROCESS STOP
+
 # CoreAdminManager: on macOS start / stop the core through TermitusMacCore; Linux keeps upstream's sudo path.
 CA="$ROOT/ServiceLib/Manager/CoreAdminManager.cs"
 if [ -f "$CA" ] && ! grep -q "TermitusMacCore" "$CA"; then
@@ -711,3 +754,6 @@ PY
 
 # Preserve confirmed HTTP RTT samples; custom URL successful responses stay supported.
 patch_once "$ROOT/ServiceLib/Handler/ConnectionHandler.cs" 'TermitusRealPing.MeasureAsync' 's{(public static async Task<int> GetRealPingTime\(IWebProxy\? webProxy, CancellationToken cancellationToken = default\)\n    \{).*?(\n    \}\n\n    /// <summary>)}{$1\n        return await ServiceLib.Services.TermitusRealPing.MeasureAsync(AppManager.Instance.Config.SpeedTestItem.SpeedPingTestUrl, webProxy, cancellationToken);$2}s' "ConnectionHandler: confirmed HTTP RTT samples"
+
+# Final coherent stop/quit contract; all earlier supported projections run first.
+python3 "$SELF_DIR/termitus/tools/patch_stop_contract.py" "$ROOT"

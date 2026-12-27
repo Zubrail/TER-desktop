@@ -124,6 +124,7 @@ public partial class TermitusHomeViewModel
         var started = false;
         if (proceed)
         {
+            if (!await CoreManager.Instance.CoreStop()) return TunResult.Skipped;
             TermitusSettings.ConnectAfterElevation = true;
             started = ProcUtils.RebootAsAdmin();
         }
@@ -131,7 +132,11 @@ public partial class TermitusHomeViewModel
         {
             case TermitusTunPlan.AskOutcome.Restarting:
                 Logging.SaveLog($"{_tag}: restarting as administrator for all-traffic mode");
-                await AppManager.Instance.AppExitAsync(true);
+                if (!await AppManager.Instance.AppExitAsync(true))
+                {
+                    TermitusSettings.ConnectAfterElevation = false;
+                    return TunResult.Skipped;
+                }
                 return TunResult.Exiting;
 
             case TermitusTunPlan.AskOutcome.Declined:

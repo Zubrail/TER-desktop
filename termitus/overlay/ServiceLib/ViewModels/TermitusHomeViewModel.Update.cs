@@ -41,6 +41,20 @@ public partial class TermitusHomeViewModel
 
     /// <summary>The window asks the app to quit so the helper can swap the bundle.</summary>
     public EventChannel<RxVoid> QuitForUpdateRequested { get; } = new();
+    private bool _updateQuitPending;
+
+    /// <summary>A failed cleanup keeps this app alive; allow an explicit update retry.</summary>
+    public void UpdateQuitFailed()
+    {
+        OnUi(() =>
+        {
+            if (!_updateQuitPending) return;
+            _updateQuitPending = false;
+            SetUpdateStage(UpdateStage.Failed);
+            UpdateStatusText = Loc.UpdateStageFailed;
+        });
+    }
+
 
     private System.Threading.Timer? _updateTimer;
     private int _updateCheckRunning;
@@ -334,6 +348,7 @@ public partial class TermitusHomeViewModel
                 return;
             }
             Logging.SaveLog($"{_tag}: update {info.Version} staged, restarting");
+            _updateQuitPending = true;
             QuitForUpdateRequested.Publish();
         }
         catch (Exception ex)
@@ -359,7 +374,8 @@ public partial class TermitusHomeViewModel
             await DisconnectAsync();
         }
         PublishSysProxy(ESysProxyType.ForcedClear);
-        await CoreManager.Instance.CoreStop();
+        if (!await CoreManager.Instance.CoreStop())
+            throw new InvalidOperationException("Core cleanup was not confirmed; update remains unarmed.");
         if (OperatingSystem.IsMacOS())
         {
             await TermitusMacCore.ShutdownAsync(); // core and supervisor
@@ -417,6 +433,7 @@ public partial class TermitusHomeViewModel
         }
         await PreUpdateCleanupAsync();
         Logging.SaveLog($"{_tag}: update {info.Version} staged, restarting");
+        _updateQuitPending = true;
         QuitForUpdateRequested.Publish();
     }
 }

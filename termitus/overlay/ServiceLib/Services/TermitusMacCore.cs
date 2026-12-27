@@ -56,6 +56,14 @@ public static class TermitusMacCore
         }
     }
 
+    /// <summary>Unknown identity/permission/API state never counts as confirmed exit.</summary>
+    public static bool PidExitConfirmed(int pid)
+    {
+        if (pid <= 1 || !Utils.IsNonWindows()) return false;
+        try { return LibcKill(pid, 0) == -1 && Marshal.GetLastWin32Error() == 3; } // ESRCH
+        catch { return false; }
+    }
+
     public static int ReadPid()
     {
         try
@@ -295,11 +303,13 @@ public static class TermitusMacCore
     }
 
     /// <summary>Disconnect / before a restart: the core stops, the supervisor stays idle (no new dialog on reconnect). Waits up to 5 s.</summary>
-    public static async Task StopAsync()
+    public static async Task StopAsync(int? expectedPid = null)
     {
         await Gate.WaitAsync();
         try
         {
+            if (expectedPid is { } owner && ReadPid() != owner)
+                throw new InvalidOperationException("Privileged core identity changed; stop refused.");
             if (!SupervisorAlive() || !File.Exists(PidFile))
             {
                 return; // nothing running to stop (a repeated stop after CoreStop lands here)
@@ -411,11 +421,13 @@ public sealed class TermitusMacProcess : ProcessService
     }
 
     public override int Id => _pid;
-    public override bool HasExited => !File.Exists(TermitusMacCore.PidFile) || !TermitusMacCore.PidAlive(_pid);
+    public override bool HasExited => TermitusMacCore.PidExitConfirmed(_pid);
 
     public override async Task StopAsync()
     {
-        await TermitusMacCore.StopAsync();
+        if (HasExited) { _cts.Cancel(); return; }
+        await TermitusMacCore.StopAsync(_pid);
+        if (!HasExited) throw new InvalidOperationException("Privileged core exit was not confirmed.");
         _cts.Cancel();
     }
 

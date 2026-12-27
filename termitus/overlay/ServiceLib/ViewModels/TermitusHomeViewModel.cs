@@ -874,7 +874,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             ResetGuard();
             _connected = false; // Invalidate awaited health/recovery before the asynchronous stop.
             PublishSysProxy(ESysProxyType.ForcedClear);
-            await CoreManager.Instance.CoreStop();
+            if (!await CoreManager.Instance.CoreStop()) throw new InvalidOperationException("Core cleanup was not confirmed.");
             _connected = false;
         }
         finally
@@ -1243,14 +1243,14 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             await _main.Reload();
             if (stillCurrent?.Invoke() == false)
             {
-                if (!_connected) await CoreManager.Instance.CoreStop();
+                if (!_connected) if (!await CoreManager.Instance.CoreStop()) throw new InvalidOperationException("Core cleanup was not confirmed.");
                 return;
             }
             await Task.Delay(500);
             if (!_connected || stillCurrent?.Invoke() == false)
             {
                 // Stop only for an actual user disconnect, never a later manual selection's replacement core.
-                if (!_connected) await CoreManager.Instance.CoreStop();
+                if (!_connected) if (!await CoreManager.Instance.CoreStop()) throw new InvalidOperationException("Core cleanup was not confirmed.");
                 return;
             }
 
@@ -1439,7 +1439,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         else
         {
             PublishSysProxy(ESysProxyType.ForcedClear);
-            await CoreManager.Instance.CoreStop();
+            if (!await CoreManager.Instance.CoreStop()) throw new InvalidOperationException("Core cleanup was not confirmed.");
             _connected = false;
             _interrupted = false;
             _guardTitle = Loc.DroppedUnprotected;
@@ -2069,7 +2069,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             {
                 PublishSysProxy(ESysProxyType.ForcedClear);
             }
-            await CoreManager.Instance.CoreStop();
+            if (!await CoreManager.Instance.CoreStop()) throw new InvalidOperationException("Core cleanup was not confirmed.");
 
             // 2) Subscriptions + their servers (upstream ConfigHandler.DeleteSubItem).
             var subs = await AppManager.Instance.SubItems() ?? [];

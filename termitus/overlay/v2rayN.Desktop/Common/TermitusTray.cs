@@ -377,10 +377,14 @@ internal static class TermitusTray
     {
         try
         {
+            if (!await AppManager.Instance.AppExitAsync(false))
+            {
+                _vm?.UpdateQuitFailed();
+                return;
+            }
             _popover?.Hide();
             Stop();
             TermitusTrayWin.Stop();
-            await AppManager.Instance.AppExitAsync(false);
             AppManager.Instance.Shutdown(true);
         }
         catch (Exception ex)
