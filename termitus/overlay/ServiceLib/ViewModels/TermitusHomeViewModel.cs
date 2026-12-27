@@ -60,6 +60,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     private System.Threading.Timer? _accountTimer;
     private int _accountRefreshRunning;
     private int _serverRefreshRunning;
+    private int _retestRunning;
     private DateTime _accountLastManual = DateTime.MinValue;
     private volatile string? _renewUrl;
     private volatile bool _accountOffline;     // last refresh got no HTTP answer at all (0.4.1)
@@ -781,6 +782,10 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             if (server == null) return;
         }
 
+        var acceptedPreference = pressureSelection == null ? null : _corePreference;
+        var connectGroup = _config.SubIndexId;
+        var connectPolicy = ProbePolicy;
+        var connectNetwork = TermitusNetwork.Current();
         if (!await RequireMeasuredAsync(server, measuredForConnect, MeasurementOwner)) return;
         var tun = await EnsureTunAsync();
         if (pressureSelection?.OwnsStartup() == false) return;
@@ -824,8 +829,9 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         if (pressureSelection?.OwnsStartup() == false) return;
         var startedId = server!.IndexId;
         var core = CoreManager.Instance;
+        long? confirmedRun = null;
         var startupConfirmed = await TermitusConnectionStartup.ConfirmAsync(
-            () => core.TermitusCoreRunFor(startedId), ProbeTunnelAsync,
+            () => confirmedRun = core.TermitusCoreRunFor(startedId), ProbeTunnelAsync,
             generation => pressureSelection?.OwnsStartup() != false
                 && _config.IndexId == startedId && core.TermitusCoreRunMatches(startedId, generation));
         if (pressureSelection?.OwnsStartup() == false) return;
@@ -842,6 +848,13 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             await ShowNoConnectionAsync();
             return;
         }
+        if (acceptedPreference != null && confirmedRun is { } run)
+            StartPreferredConnectProof(acceptedPreference, startedId, () => _connected && !_busy
+                && !_loggingOut && !_recovering && !IsServerRefreshing && !IsLoginImporting && !TrialBindBusy
+                && _choice == TermitusLocations.AutoKey && Interlocked.Read(ref _autoHealthEpoch) == connectEpoch
+                && _config.IndexId == startedId && _config.SubIndexId == connectGroup
+                && ProbePolicy == connectPolicy && TermitusNetwork.Current() == connectNetwork
+                && core.TermitusCoreRunMatches(startedId, run));
         await RefreshStateAsync();
         if (tunSkipped)
         {
@@ -2544,14 +2557,16 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
     private async Task RetestAsync()
     {
-        if (_busy || IsTesting || IsServerRefreshing)
+        // IsTesting is posted to the UI asynchronously. Own the entire operation
+        // before that post so repeated page entries cannot queue full sweeps.
+        if (_busy || IsTesting || IsServerRefreshing || Interlocked.Exchange(ref _retestRunning, 1) != 0)
         {
             return;
         }
-        InvalidateAutoHealth();
-        OnUi(() => IsTesting = true);
         try
         {
+            InvalidateAutoHealth();
+            OnUi(() => IsTesting = true);
             await TestAllAsync();
             // Fresh numbers: re-pick for Auto, but never switch servers under a
             // live connection behind the user's back.
@@ -2563,9 +2578,16 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         }
         finally
         {
-            OnUi(() => IsTesting = false);
-            await BuildRowsAsync();
-            await RefreshStateAsync();
+            try
+            {
+                OnUi(() => IsTesting = false);
+                await BuildRowsAsync();
+                await RefreshStateAsync();
+            }
+            finally
+            {
+                Volatile.Write(ref _retestRunning, 0);
+            }
         }
     }
 

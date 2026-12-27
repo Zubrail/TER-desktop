@@ -199,6 +199,7 @@ class SigningTests(unittest.TestCase):
         tools = repo / "termitus/tools"
         tools.mkdir(parents=True)
         shutil.copy2(TOOLS / "mac_signing.py", tools)
+        shutil.copy2(TOOLS.parent / "DOTNET_RUNTIME_VERSION", tools.parent)
         packager = TOOLS.parents[1] / "package-ter-osx.sh"
         shutil.copy2(packager, repo)
         (repo / "VERSION").write_text("0.6.8\n")

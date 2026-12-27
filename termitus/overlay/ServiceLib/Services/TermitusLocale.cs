@@ -67,10 +67,11 @@ public sealed partial class TermitusLocale
     public string FindingBestServer => S("Ищем самый быстрый сервер…", "Finding the fastest server…");
     // 0.5 connect screen: live stats, route and protocol chips
     public string MsUnit => S("мс", "ms");
-    public string StatPing => S("Отклик подключения", "Connection latency");
+    public string StatPing => S("Повторный отклик", "Repeat latency");
+    public string FirstProbe(int ms, int successful, int attempts) => S($"Первый: {(ms > 0 ? Ms(ms) : "—")} · замеров {successful}/{attempts}", $"First: {(ms > 0 ? Ms(ms) : "—")} · samples {successful}/{attempts}");
     public string StatDown => S("Загрузка", "Download");
     public string StatUp => S("Отдача", "Upload");
-    public string TipStatPing => S("Текущее подключение: один HEAD-запрос через действующий туннель. Это другой замер, чем лучший отклик профилей в списке.", "Current connection: one HEAD request through the active tunnel. This differs from the best profile latency in the server list.");
+    public string TipStatPing => S("Два GET-запроса через действующий туннель к тому же тестовому сайту, что и в списке, с общим пределом 6 секунд. Первый отклик сохранён отдельно; основной показатель — второй, а не лучший. Нет второго ответа — «—». Цвет учитывает более медленный ответ полной пары; неполный замер без цветовой оценки. Список по-прежнему показывает лучший из двух откликов отдельного профиля.", "Two GET requests through the active tunnel to the same test site as the list, within one 6-second budget. The first is retained separately; the main value is the second, not the best. No second response means —. Color uses the slower response of a complete pair; incomplete measurements stay neutral. The list still shows the best of two samples through a separate profile.");
     public string TipStatDown => S("Скорость скачивания прямо сейчас", "Current download speed");
     public string TipStatUp => S("Скорость отправки прямо сейчас", "Current upload speed");
     public string TipGraph => S("График скорости за последнюю минуту: заливка — скачивание, линия — отправка", "Speed over the last minute: filled area is download, line is upload");

@@ -112,39 +112,20 @@ public static class TermitusLive
     /// <summary>"good" under 150 ms, "mid" under 400, else "bad"; empty when unknown.</summary>
     public static string PingClass(int ms) => ms <= 0 ? string.Empty : ms < 150 ? "good" : ms < 400 ? "mid" : "bad";
 
-    /// <summary>
-    /// One round trip through our local SOCKS inbound to the same URL upstream's "real delay"
-    /// test uses (so it measures the whole tunnel, not just the first hop). Returns ms, or -1.
-    /// </summary>
-    public static async Task<int> PingThroughTunnelAsync(int socksPort, string? url, CancellationToken ct)
+    /// <summary>Two GET header samples through the active SOCKS tunnel, one six-second budget.</summary>
+    public static async Task<TermitusPingPair> PingThroughTunnelAsync(int socksPort, string? url, CancellationToken ct)
     {
-        if (socksPort <= 0 || url.IsNullOrEmpty())
-        {
-            return -1;
-        }
+        if (socksPort <= 0 || url.IsNullOrEmpty()) return new();
         try
         {
-            using var handler = new SocketsHttpHandler
-            {
-                Proxy = TermitusLocalGuard.Proxy(socksPort),
-                UseProxy = true,
-                ConnectTimeout = TimeSpan.FromSeconds(5),
-            };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
-            using var req = new HttpRequestMessage(HttpMethod.Head, url);
-            var sw = Stopwatch.StartNew();
-            using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-            sw.Stop();
-            return resp.IsSuccessStatusCode ? Math.Max(1, (int)sw.ElapsedMilliseconds) : -1;
+            return await TermitusRealPing.MeasurePairAsync(url!, TermitusLocalGuard.Proxy(socksPort),
+                ct, TimeSpan.FromSeconds(6)).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
             Logging.SaveLog($"TermitusLive: ping failed ({ex.GetType().Name})");
-            return -1;
+            return new();
         }
     }
 }

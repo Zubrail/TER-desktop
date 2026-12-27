@@ -38,6 +38,53 @@ note() { printf '  • %s\n' "$*"; }
 sedi() { if sed --version >/dev/null 2>&1; then sed -i "$@"; else sed -i '' "$@"; fi; }
 backup() { [ -f "$1.bak" ] || cp "$1" "$1.bak"; }
 
+# CVE-2026-142212: keep the pinned upstream YAML API, with its patched release.
+YAML_PACKAGES="$ROOT/Directory.Packages.props"
+if grep -Fq 'Include="YamlDotNet" Version="18.1.0"' "$YAML_PACKAGES"; then
+  backup "$YAML_PACKAGES"
+  sedi 's/Include="YamlDotNet" Version="18.1.0"/Include="YamlDotNet" Version="18.1.2"/' "$YAML_PACKAGES"
+fi
+grep -Fq 'Include="YamlDotNet" Version="18.1.2"' "$YAML_PACKAGES" || {
+  echo "ОШИБКА: неожиданный pin YamlDotNet; требуется проверка зависимости"; exit 1;
+}
+
+# BEGIN TER QUIT CLEANUP
+# Saving preferences must never bypass awaited core cleanup on normal Quit.
+AMG_QUIT="$ROOT/ServiceLib/Manager/AppManager.cs"
+backup "$AMG_QUIT"
+python3 - "$AMG_QUIT" <<'PYQUIT'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+a = s.index('    public async Task AppExitAsync(bool needShutdown)')
+b = s.index('\n    public void Shutdown', a)
+method = s[a:b]
+if 'TER quit: cleanup belongs to finally' not in method:
+    old = '            await CoreManager.Instance.CoreStop();\n            StatisticsManager.Instance.Close();\n'
+    end_log = '            Logging.SaveLog("AppExitAsync End");\n'
+    anchor = '        finally\n        {\n'
+    cleanup = """        finally
+        {
+            // TER quit: cleanup belongs to finally, even if saving preferences fails.
+            try
+            {
+                await CoreManager.Instance.CoreStop();
+                StatisticsManager.Instance.Close();
+                Logging.SaveLog("AppExitAsync End");
+            }
+            catch (Exception ex)
+            {
+                Logging.SaveLog($"TER quit: cleanup failed ({ex.GetType().Name})");
+            }
+"""
+    if method.count(old) != 1 or method.count(anchor) != 1 or method.count(end_log) != 1:
+        raise SystemExit('ERROR: AppExitAsync cleanup anchors changed')
+    method = method.replace(old, '').replace(end_log, '').replace(anchor, cleanup)
+    p.write_text(s[:a] + method + s[b:])
+PYQUIT
+# END TER QUIT CLEANUP
+
 echo "==> 1/5 AppName, AutoRunName, папка данных"
 G="$ROOT/ServiceLib/Global.cs"
 U="$ROOT/ServiceLib/Common/Utils.cs"

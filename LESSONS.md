@@ -1,5 +1,11 @@
 # Уроки TER — что уже ломалось и как не повторить (Mac → Windows → Android)
 
+## 26 December — preserved NuGet packages and YAML security patch
+
+Three bounded ordinary restores did not finish after the materialized package cache had been removed. The preserved HTTP cache still contained complete signed packages. A separate local package source made from those unchanged archives, with the official NuGet audit source retained, completed restore in four seconds; global NuGet configuration, certificate validation and signature settings were not changed. A previous single-package verification timestamp revocation warning remains recorded separately and was not waived.
+
+The audit then reported CVE-2026-142212 in YamlDotNet18.1.0. The official18.1.2 package passed ordinary `dotnet nuget verify --all`. Apply only this central version replacement during overlay projection; unknown pins stop rather than silently accepting a new dependency. Three compatibility tests exercise actual YamlUtils deserialization/preprocessing, Unicode/scalars/lists, merge overrides, malformed input and ordinary shared aliases. Restore with all dependency audit severities promoted to errors passed; the complete common test run passed554/554 with no skips. This accepts the source dependency change, not the final Mac artifact, native update or Android behavior. Installed TER and active VPN were preserved.
+
 
 ### 8 December — health connection timeout includes SOCKS/TLS negotiation
 
@@ -443,3 +449,26 @@ The existing plain checker is reused. TER_CANONICAL_LESSONS and
 TER_LESSONS_CHECKLIST select the reviewed canonical file/checklist; TODO/FAIL or
 missing entries block. A filled checklist is evidence, not an exemption from
 native Mac/Windows/update/rollback gates. No row is marked OK automatically.
+
+
+## 26 December — duplicate retest admission before UI dispatch (source candidate)
+
+Ordinary location-page entry runs in the background. RetestAsync previously used only UI-posted IsTesting as its admission guard; two entries before the UI scheduler applied that post could both enqueue full sweeps. Existing probe freshness serializes the sweeps, so this is duplicated queued work, not evidence of simultaneous native sweeps or the cause of the owner's observed lag.
+
+Use the same atomic admission pattern already used by subscription refresh. A private retest flag is acquired before posting UI state and released after asynchronous cleanup in a nested finally, including probe/cleanup failures. Existing connected-session selection, probe identity/epoch validation, freshness and manual options are unchanged. Four dependency-free synthetic tests compile the actual RetestAsync body against a delayed thread-safe UI queue and bounded asynchronous probe/cleanup: two regressions fail on parent, all four pass after fix. No app, real core, connection or release artifact was launched/built/modified; whole-app build/native frame performance remains unproven. Run `python3 termitus/tools/test_retest_gate.py` with existing .NET10SDK installed; it uses local reference assemblies directly, without NuGet restore or network.
+
+### 26 December — normal Quit must clean up even when saving preferences fails
+
+AppManager.AppExitAsync placed proxy cleanup, preference/statistics persistence and CoreStop in one try with a silent catch. A persistence exception therefore skipped CoreStop while native-menu/tray callers still requested shutdown. The overlay now moves the existing awaited CoreStop and Statistics.Close to finally, before the existing needShutdown branch. End is logged only after that cleanup completes; cleanup errors log exception type only. No process enumeration, signals, broad kills, new shutdown scheduler or native-menu change is added.
+
+`python3 termitus/tools/test_quit_cleanup.py` projects the actual apply-changes block onto the preserved upstream AppExitAsync method and compiles that method using local SDK reference assemblies, without restore, app/core/network or user state. Faults in proxy/config/profile/statistics saves and delayed cleanup prove cleanup is awaited once and caller-owned shutdown remains intact: parent5FAIL/1PASS; candidate6PASS. The patch is also applied twice by the fixture. The upstream method fixture is from the pinned3666 upstream used by the083 build. This proves an independent source defect, not that a save exception caused the observed075 orphan Xray. ProcessService's swallowed Kill failures/100ms wait and L37 native acceptance remain outside this slice. No installed app/artifact changed.
+
+### 27 December — fixed local proof for a preferred Auto Connect
+
+The accepted preference snapshot is captured after idle Auto selection. A successful existing tunnel-startup probe retains its actual captured core generation. Before emitting a diagnostic, the same snapshot must still be current/fresh, the chosen profile must be in its preferred set, and freshly sampled profile/feed bindings must match. The diagnostic starts only after the normal successful connected-state transition, without being awaited by Connect. Its guards require the same connected/nonbusy epoch, Auto choice, selected index/group, network, probe policy and actual running generation across both local database awaits. A single-inflight flag bounds pending diagnostic reads; late, failed or unavailable diagnostics never change Connect state or its return path. Read and logging exceptions remain inside the best-effort diagnostic. No hint fetching, selection/ranking, timer, service or traffic logging is added. Manual and handover paths have no accepted snapshot and emit no positive receipt.
+
+The only affirmative text is `TER Auto proof v1: selected_preferred=true; hint_fresh=true; binding_current=true; startup_confirmed=true`. This fixed schema carries no URLs, tokens, UUIDs, addresses, feed/profile IDs, wire keys or generation value. A local read exception yields only fixed `unavailable`, never its message. Normal log timestamps identify when the check occurred; this is not an everlasting acceptance or a historical receipt for a previous connection. Binding is a guarded local sample, not a new database transaction or independent OS route attestation.
+
+`python3 termitus/tools/test_auto_proof.py` compiles the actual receipt method and actual preference snapshot against synthetic local data: fresh/fixed-fields, stale, backward clock, manual, profile/feed replacement, fallback, delayed ownership/snapshot replacement, and exception-message privacy, plus source wiring assertions. Fourteen tests pass, including the actual nonblocking hook returning while its database reply is held, duplicate admission suppression, late manual/owner rejection and logging failure. Existing four Retest and nine paired-latency tests also pass. No app, real core, network, restore, release build, installed083 change or native L88 acceptance was performed. A future native Connect in an explicitly permitted interruption window is still needed; do not disconnect the owner's working TER merely to obtain this receipt.
+
+The first6179401 candidate was held because it awaited diagnostic reads before connected presentation and added a new early return. Its successor removes both effects; that old candidate is retained in history and is not accepted for installation. A permanently pending local read suppresses further diagnostic attempts until it finishes; it never queues more work or blocks Connect.

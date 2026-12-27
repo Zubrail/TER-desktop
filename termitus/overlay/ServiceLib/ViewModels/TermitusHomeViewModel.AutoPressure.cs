@@ -6,6 +6,41 @@ public partial class TermitusHomeViewModel
 {
     private TermitusCorePreferenceSnapshot? _corePreference;
 
+    // Observational only: successful Connect never waits for the local receipt reads.
+    private int _preferredProofRunning;
+    private void StartPreferredConnectProof(TermitusCorePreferenceSnapshot? accepted, string selected,
+        Func<bool> ownsStartup)
+    {
+        if (Interlocked.CompareExchange(ref _preferredProofRunning, 1, 0) != 0) return;
+        _ = RecordPreferredConnectAsync(accepted, selected, ownsStartup);
+    }
+
+    /// <summary>Fixed, local diagnostic only; never exposes a feed, profile identity or wire key.</summary>
+    private async Task RecordPreferredConnectAsync(TermitusCorePreferenceSnapshot? accepted, string selected,
+        Func<bool> ownsStartup)
+    {
+        bool Current() => accepted != null && ReferenceEquals(accepted, _corePreference)
+            && _choice == TermitusLocations.AutoKey && ownsStartup();
+        try
+        {
+            if (!Current()) return;
+            var profiles = (await AppManager.Instance.ProfileItems("") ?? [])
+                .Select(p => new TermitusAutoPressure.Profile(p.IndexId, p.Subid, TermitusAutoPressure.ProfileKey(p))).ToList();
+            if (!Current()) return;
+            var feeds = (await AppManager.Instance.SubItems() ?? []).Where(s => s.Enabled)
+                .Select(s => new TermitusAutoPressure.Feed(s.Id, s.Url)).ToList();
+            if (!Current() || !accepted!.Current(profiles, feeds, DateTimeOffset.UtcNow).Contains(selected)) return;
+            Logging.SaveLog("TER Auto proof v1: selected_preferred=true; hint_fresh=true; binding_current=true; startup_confirmed=true");
+        }
+        catch (Exception)
+        {
+            // Diagnostics must not change the outcome of an otherwise valid Connect.
+            try { Logging.SaveLog("TER Auto proof v1: unavailable"); }
+            catch (Exception) { /* Logging failure must not escape this best-effort diagnostic. */ }
+        }
+        finally { Volatile.Write(ref _preferredProofRunning, 0); }
+    }
+
     private async Task<IReadOnlySet<string>> CurrentCorePreferenceAsync()
     {
         var captured = _corePreference;

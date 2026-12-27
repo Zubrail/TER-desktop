@@ -628,6 +628,7 @@
                                 <TextBlock Classes="term-stat-value" Text="—" IsVisible="{Binding !IsConnected}" />
                             </StackPanel>
                             <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatPing}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding LivePingFirstText}" FontSize="10" Foreground="{DynamicResource TermMuted}" HorizontalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding IsConnected}" />
                             <TextBlock Text="{Binding LivePingMeasuredText}" FontSize="10" Foreground="{DynamicResource TermMuted}" HorizontalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding IsConnected}" />
                         </StackPanel>
                     </Grid>
@@ -1223,6 +1224,7 @@
                                     Classes.mid="{Binding LivePingMid}"
                                     Text="{Binding LivePingText}" />
                                 <TextBlock Classes="term-stat-label" Text="{Binding Loc.StatPing}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding LivePingFirstText}" FontSize="10" Foreground="{DynamicResource TermMuted}" HorizontalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding IsConnected}" />
                             <TextBlock Text="{Binding LivePingMeasuredText}" FontSize="10" Foreground="{DynamicResource TermMuted}" HorizontalAlignment="Center" TextWrapping="Wrap" IsVisible="{Binding IsConnected}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" ToolTip.Tip="{Binding Loc.TipStatDown}">

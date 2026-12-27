@@ -5,7 +5,7 @@ namespace ServiceLib.ViewModels;
 /// <summary>
 /// 0.5: live numbers on the connect screen and in the tray popover (ping, down/up speed, a
 /// 60-second graph), the route/protocol chips. Speeds come from upstream's local statistics
-/// event; the ping is one HEAD request through our own tunnel every 10 s while a TER window
+/// event; latency is a first/repeat GET pair through our own tunnel every 10 s while a TER window
 /// or the tray popover is open. Nothing is stored or sent to TER.
 /// </summary>
 public partial class TermitusHomeViewModel
@@ -13,6 +13,7 @@ public partial class TermitusHomeViewModel
     [Reactive] public partial string LiveDownText { get; set; }
     [Reactive] public partial string LiveUpText { get; set; }
     [Reactive] public partial string LivePingText { get; set; }
+    [Reactive] public partial string LivePingFirstText { get; set; } = string.Empty;
     [Reactive] public partial string LivePingMeasuredText { get; set; } = string.Empty;
     [Reactive] public partial bool LivePingGood { get; set; }
     [Reactive] public partial bool LivePingMid { get; set; }
@@ -162,6 +163,7 @@ public partial class TermitusHomeViewModel
             LiveDownText = TermitusLive.FormatSpeed(0);
             LiveUpText = TermitusLive.FormatSpeed(0);
             LivePingText = "—";
+            LivePingFirstText = string.Empty;
             LivePingMeasuredText = Loc.ProbeStamp(null);
             SetPingClass(-1);
             GraphDownPath = a;
@@ -221,22 +223,25 @@ public partial class TermitusHomeViewModel
                 if (!await _tunnelProbeGate.WaitAsync(0)) { Volatile.Write(ref _pingRunning, 0); return; }
                 var id = _config.IndexId;
                 var generation = CoreManager.Instance.TermitusCoreRunFor(id);
+                string CurrentTarget() => _config.SpeedTestItem?.SpeedPingTestUrl ?? Global.SpeedPingTestUrls.First();
                 try
                 {
-                    var ms = await TermitusLive.PingThroughTunnelAsync(
+                    var target = CurrentTarget();
+                    var samples = await TermitusLive.PingThroughTunnelAsync(
                         AppManager.Instance.GetLocalPort(EInboundProtocol.socks),
-                        _config.SpeedTestItem?.SpeedPingTestUrl ?? Global.SpeedPingTestUrls.First(),
+                        target,
                         CancellationToken.None);
-                    var measuredAt = ms > 0 ? DateTimeOffset.UtcNow : (DateTimeOffset?)null;
-                    if (!_connected || _config.IndexId != id || generation == null
+                    var measuredAt = samples.Successful > 0 ? DateTimeOffset.UtcNow : (DateTimeOffset?)null;
+                    if (!_connected || _config.IndexId != id || CurrentTarget() != target || generation == null
                         || !CoreManager.Instance.TermitusCoreRunMatches(id, generation.Value)) return;
                     OnUi(() =>
                     {
-                        if (!_connected || _config.IndexId != id
+                        if (!_connected || _config.IndexId != id || CurrentTarget() != target
                             || !CoreManager.Instance.TermitusCoreRunMatches(id, generation.Value)) return;
-                        LivePingText = ms > 0 ? $"{ms} {Loc.MsUnit}" : "—";
+                        LivePingText = samples.RepeatMs > 0 ? $"{samples.RepeatMs} {Loc.MsUnit}" : "—";
+                        LivePingFirstText = Loc.FirstProbe(samples.FirstMs, samples.Successful, samples.Attempts);
                         LivePingMeasuredText = Loc.ProbeStamp(measuredAt);
-                        SetPingClass(ms);
+                        SetPingClass(samples.ClassificationMs);
                     });
                 }
                 finally
