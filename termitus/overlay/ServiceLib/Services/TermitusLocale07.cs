@@ -5,7 +5,7 @@ public sealed partial class TermitusLocale
 {
     // ---- Devices ----
     public string AcctDevicesTitle => S("Устройства", "Devices");
-    public string AcctDevicesHint => S("Назовите устройства понятно: например, «Домашний Mac» или «Мой телефон». Права управления дают доступ к устройствам, истории оплат и настройкам аккаунта — выдавайте их только своим устройствам.", "Use clear names such as ‘Home Mac’ or ‘My phone’. Management gives access to devices, payment history and account settings — allow it only on devices you own.");
+    public string AcctDevicesHint => S("Здесь показаны отдельные доступы, а не физические устройства. „Обновлено“ — получение подписки, не статус онлайн. Назовите устройства понятно: например, «Домашний Mac» или «Мой телефон». Права управления дают доступ к устройствам, истории оплат и настройкам аккаунта — выдавайте их только своим устройствам.", "This list shows separate access credentials, not physical devices. ‘Updated’ means a subscription refresh, not online status. Use clear names such as ‘Home Mac’ or ‘My phone’. Management gives access to devices, payment history and account settings — allow it only on devices you own.");
     public string AcctThisDevice => S("это устройство", "this device");
     public string AcctManages => S("управляющее", "can manage");
     public string AcctPaidSlot => S("платное место", "paid slot");

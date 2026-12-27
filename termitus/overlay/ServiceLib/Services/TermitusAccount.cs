@@ -610,6 +610,18 @@ public static class TermitusAccount
                     updated = true;
                 }
             }
+            else if (TermitusClientIdentity.IsDeviceLimit(url, resp?.StatusCode, resp == null ? null : Header(resp, "X-TER-Device-Reason")))
+            {
+                return new(false, true, false, false, true); // Capacity is not expiry; retain account/cache/profiles.
+            }
+            else if (TermitusClientIdentity.IsConflict(url, resp?.StatusCode, resp == null ? null : Header(resp, "X-TER-Device-Reason")))
+            {
+                return new(false, true, false, true); // Do not clear the account or replace installed profiles.
+            }
+            else if (TermitusClientIdentity.IsPreparing(url, resp?.StatusCode))
+            {
+                return new(false, true, true); // Keep account cache and installed profiles; do not retry as shared.
+            }
             else
             {
                 Logging.SaveLog($"{_tag}: subscription check failed ({(resp == null ? "no response" : ((int)resp.StatusCode).ToString(CultureInfo.InvariantCulture))})");
@@ -672,7 +684,7 @@ public static class TermitusAccount
                     AutomaticDecompression = DecompressionMethods.All,
                     ConnectTimeout = TimeSpan.FromSeconds(10),
                 };
-                using var client = new HttpClient(handler) { Timeout = RequestTimeout };
+                using var client = new HttpClient(TermitusClientIdentity.Wrap(handler, url)) { Timeout = RequestTimeout };
                 using var req = new HttpRequestMessage(HttpMethod.Get, url);
                 req.Headers.UserAgent.TryParseAdd(ua);
                 req.Headers.Accept.ParseAdd(accept);
@@ -789,7 +801,7 @@ public sealed class TermitusTelegramDto
 /// Outcome of <see cref="TermitusAccount.RefreshAsync"/>. Reached = the server answered
 /// anything over HTTP; false = no answer at all (offline, timeout, another VPN app in the way).
 /// </summary>
-public sealed record TermitusAccountRefresh(bool Updated, bool Reached);
+public sealed record TermitusAccountRefresh(bool Updated, bool Reached, bool Preparing = false, bool IdentityConflict = false, bool DeviceLimit = false);
 
 public sealed class TermitusAccountDeviceDto
 {

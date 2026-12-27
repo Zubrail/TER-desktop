@@ -1872,7 +1872,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             // No connection is shown on the page itself (calm, with «Повторить»), not as a toast.
             if (!res.Updated && res.Reached && manual)
             {
-                NoticeManager.Instance.Enqueue(Loc.RefreshFailed);
+                NoticeManager.Instance.Enqueue(res.DeviceLimit ? Loc.DeviceLimitReached : res.IdentityConflict ? Loc.ClientIdentityConflict : res.Preparing ? Loc.SubscriptionPreparing : Loc.RefreshFailed);
             }
         }
         catch (Exception ex)

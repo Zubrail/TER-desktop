@@ -385,10 +385,13 @@ public sealed partial class TermitusLocale
     public string TopUp => S("Пополнить", "Top up");
     public string TipTopUp => S("Откроется страница пополнения баланса", "Opens the balance top-up page");
     public string DevicesOf(int used, int allowed) => S($"{used} из {allowed}", $"{used} of {allowed}");
-    public string DevicesHint => S("Добавить устройство и изменить его права можно с управляющего устройства владельца.", "The owner can add devices and change their permissions from a managing device.");
+    public string DevicesHint => S("Здесь показаны отдельные доступы, а не физические устройства. „Обновлено“ — получение подписки, не статус онлайн. Добавить устройство и изменить его права можно с управляющего устройства владельца.", "This list shows separate access credentials, not physical devices. ‘Updated’ means a subscription refresh, not online status. The owner can add devices and change their permissions from a managing device.");
     public string DeviceInactive => S("не активно", "inactive");
     public string UpdatedAt(string when) => S($"Обновлено: {when}", $"Updated: {when}");
     public string Never => S("ещё не обновлялось", "never");
+    public string DeviceLimitReached => S("Нет свободного места для нового доступа. Прежние серверы сохранены.", "No free slot for new access. Previous servers were kept.");
+    public string ClientIdentityConflict => S("Эта ссылка привязана к другому доступу приложения. Прежние серверы сохранены; проверьте своё устройство в аккаунте.", "This link is bound to another app access. Previous servers were kept; check your device in the account.");
+    public string SubscriptionPreparing => S("Отдельный доступ подготавливается. Прежние серверы сохранены; повторите обновление позже.", "Separate access is being prepared. Previous servers were kept; refresh again later.");
     public string RefreshFailed => S("Не удалось обновить данные аккаунта", "Could not refresh the account data");
     public string SubDaysLeft(int days) => days <= 0
         ? S("меньше суток", "less than a day")

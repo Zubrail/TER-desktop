@@ -50,3 +50,11 @@ cd ../.. && bash package-ter-osx.sh                                # TER.app + .
 [v2rayN](https://github.com/2dust/v2rayN) licensed under GPL-3.0. `upstream/` holds the
 unmodified v2rayN source, `termitus/overlay/` holds our changes, and `apply-changes.sh` merges
 them. Build steps are above. The TER/TeRMiTuS name and logo are not covered by the GPL (see `TRADEMARKS.md`).
+
+## Учёт отдельного доступа / Separate access accounting
+
+TER использует случайный ID приложения, отдельный от ID пробного доступа и серийного номера устройства. На сервере сохраняется защищённая привязка к аккаунту вместо исходного ID. Совместимый сторонний клиент может передать свой ID; клиенты без ID продолжают работать по прежней общей ссылке и могут быть неразличимы. После переустановки ID может измениться и занять новое место. Один скопированный ID не доказывает одно устройство.
+
+TER uses a random app ID, separate from the trial ID and device serial number. The server stores a protected account binding instead of the original ID. A compatible third-party client may send its own ID; clients without an ID keep using the existing shared link and may be indistinguishable. Reinstalling may change the ID and use another slot. A copied ID does not prove a single device.
+
+The new ID is retained on logout and app updates, never logged, and sent only to the exact first-party HTTPS login endpoint and ordinary subscription GETs. Redirects cannot forward it. The owner-only backend pilot stays disabled until explicitly enabled; shipping this client alone does not establish global enrollment or a physical-device census. An expired/revoked binding is not restored by generating another ID. Preparation503 or binding-conflict409 retains the existing subscription and profiles. Legacy shared keys are not silently invalidated.

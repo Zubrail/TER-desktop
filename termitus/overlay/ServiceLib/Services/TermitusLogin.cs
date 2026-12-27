@@ -250,9 +250,12 @@ public static class TermitusLogin
     public static async Task<TermitusLoginStart> StartAsync(CancellationToken ct, string? trialCode = null, bool trialHandover = false)
     {
         // trialCode (0.6.5): the stored trial's gift code; the bot redeems it for the Telegram account that confirms.
+        var loginUrl = $"{ApiBase}/app/login/start";
+        var identity = TermitusClientIdentity.IsLogin(loginUrl) ? TermitusClientIdentity.Id() : null;
+        if (TermitusClientIdentity.IsLogin(loginUrl) && identity == null) return new(TermitusLoginStartKind.Unavailable);
         var proof = NewPollProof();
-        var req = new TermitusLoginStartRequest(DeviceName(Environment.MachineName), PlatformName(), trialCode.IsNullOrEmpty() ? null : trialCode, proof.Challenge, trialHandover ? true : null);
-        var res = await TermitusHttp.PostJsonAsync($"{ApiBase}/app/login/start", req, null, RequestTimeout, ct);
+        var req = new TermitusLoginStartRequest(DeviceName(Environment.MachineName), PlatformName(), trialCode.IsNullOrEmpty() ? null : trialCode, proof.Challenge, trialHandover ? true : null, identity);
+        var res = await TermitusHttp.SendAsync(HttpMethod.Post, loginUrl, JsonSerializer.Serialize(req), null, RequestTimeout, ct, allowRedirects: false);
         Logging.SaveLog($"{_tag}: start -> {res.Status?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "no answer"}");
         if (res.Status == null || res.Status >= 500 || res.Status is 408 or 429)
         {

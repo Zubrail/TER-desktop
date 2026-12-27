@@ -757,3 +757,33 @@ patch_once "$ROOT/ServiceLib/Handler/ConnectionHandler.cs" 'TermitusRealPing.Mea
 
 # Final coherent stop/quit contract; all earlier supported projections run first.
 python3 "$SELF_DIR/termitus/tools/patch_stop_contract.py" "$ROOT"
+
+# First-party installation identity: one normal feed request, no redirect/shared fallback.
+python3 - "$ROOT" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1]) / 'ServiceLib/Services/DownloadService.cs'
+s = p.read_text()
+a = '''    public async Task<string?> TryDownloadString(string url, IWebProxy? webProxy, string userAgent, CancellationToken cancellationToken = default)
+    {
+'''
+b = a + '''        // TER identity-scoped failures must retain old profiles, never retry without identity.
+        if (TermitusClientIdentity.MustUseIdentity(url))
+            return await DownloadStringAsync(url, webProxy, userAgent, cancellationToken);
+'''
+if '// TER identity-scoped failures' not in s:
+    assert s.count(a) == 1, 'Unknown feed download entry'
+    s = s.replace(a, b)
+a = 'HttpRequestHeadersHelper.CreateHandler(handler, RequestHeaders)'
+b = 'HttpRequestHeadersHelper.CreateHandler(TermitusClientIdentity.Wrap(handler, url), RequestHeaders)'
+# Custom headers run first; the inner identity handler replaces the reserved header.
+if b not in s:
+    assert s.count(a) == 1, 'Unknown feed HTTP handler'
+    s = s.replace(a, b)
+a = '            terResponse.EnsureSuccessStatusCode();'
+b = '            TermitusClientIdentity.ReportDeviceLimit(url, terResponse);\n' + a
+if 'TermitusClientIdentity.ReportDeviceLimit(url, terResponse)' not in s:
+    assert s.count(a) == 1, 'Unknown feed status check'
+    s = s.replace(a, b)
+p.write_text(s)
+PY

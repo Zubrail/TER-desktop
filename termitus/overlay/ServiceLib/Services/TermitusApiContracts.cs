@@ -16,7 +16,8 @@ public sealed record TermitusLoginStartRequest(
     [property: JsonPropertyName("platform")] string Platform,
     [property: JsonPropertyName("trial_code"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrialCode = null,
     [property: JsonPropertyName("poll_challenge"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PollChallenge = null,
-    [property: JsonPropertyName("trial_handover"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TrialHandover = null);
+    [property: JsonPropertyName("trial_handover"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TrialHandover = null,
+    [property: JsonPropertyName("client_install_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClientInstallId = null);
 
 public sealed record TermitusLoginStartResponse(
     [property: JsonPropertyName("code")] string? Code,

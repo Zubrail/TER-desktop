@@ -73,6 +73,53 @@ public static class TermitusSettings
         set => Write("install_id", value);
     }
 
+    /// <summary>Separate access ID; preserve settings on read/write failure and retain on logout.</summary>
+    public static string? ClientInstallId() => ClientInstallIdAtPath(Utils.GetConfigPath(FileName));
+
+    public static string? ClientInstallIdAtPath(string path)
+    {
+        lock (_lock)
+        {
+            string? temp = null;
+            try
+            {
+                Dictionary<string, string> map;
+                try { map = Parse(File.ReadAllLines(path)); }
+                catch (FileNotFoundException) { map = new(); }
+                // Other read failures are not an absent identity/settings file.
+
+                return TermitusClientIdentity.GetOrCreate(
+                    () => map.TryGetValue("client_install_id", out var id) ? id : string.Empty,
+                    id =>
+                    {
+                        map["client_install_id"] = id;
+                        temp = path + ".identity-" + Guid.NewGuid().ToString("N");
+                        using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        {
+                            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                            using (var writer = new StreamWriter(stream, leaveOpen: true))
+                            {
+                                foreach (var kv in map.OrderBy(kv => kv.Key)) writer.WriteLine($"{kv.Key}={kv.Value}");
+                                writer.Flush();
+                            }
+                            stream.Flush(true);
+                        }
+                        File.Move(temp, path, true);
+                        temp = null;
+                        map = Parse(File.ReadAllLines(path));
+                    }, TermitusClientIdentity.NewId);
+            }
+            catch
+            {
+                return null; // No ID/URL/exception text in diagnostics, and no ephemeral identity.
+            }
+            finally
+            {
+                if (temp != null) { try { File.Delete(temp); } catch { } }
+            }
+        }
+    }
+
     /// <summary>The gift code of the in-app trial (redeemed in the bot to turn the trial into a real account); empty = no trial.</summary>
     public static string TrialCode
     {
