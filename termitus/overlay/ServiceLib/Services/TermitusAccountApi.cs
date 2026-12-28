@@ -39,6 +39,8 @@ public sealed record TermitusPaymentItem(DateTimeOffset? Date, decimal Amount, s
 
 /// <summary>Answer of POST devices/invite: either "needs payment" (first call past the free limit) or the finished link.</summary>
 public sealed record TermitusInvite(bool NeedsPayment, int PriceRub, decimal BalanceRub, string? JoinUrl, DateTimeOffset? ExpiresAt);
+public sealed record TermitusEnrollmentRequest(int Id, string State, DateTimeOffset ExpiresAt, string DeviceName, int SuggestedCost, bool CanApprove);
+public sealed record TermitusEnrollmentRequests(bool StrictAdmission, IReadOnlyList<TermitusEnrollmentRequest> Requests);
 
 public static class TermitusAccountApi
 {
@@ -115,6 +117,69 @@ public static class TermitusAccountApi
         }
         return list;
     }
+
+    /// <summary>Missing/old or malformed policy is unknown, never permission to approve.</summary>
+    public static bool? ParseStrictAdmission(string? json)
+    {
+        if (!TryRoot(json, out var root) || !root.TryGetProperty("strict_admission", out var value)) return null;
+        return value.ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null };
+    }
+
+    public static TermitusEnrollmentRequests? ParseEnrollmentRequests(string? json)
+    {
+        if (ParseStrictAdmission(json) is not { } strict || !TryRoot(json, out var root)
+            || !root.TryGetProperty("requests", out var rows) || rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > 50)
+            return null;
+        var result = new List<TermitusEnrollmentRequest>();
+        var ids = new HashSet<int>();
+        foreach (var row in rows.EnumerateArray())
+        {
+            if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("id", out var id)
+                || id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out var n) || n <= 0 || !ids.Add(n)
+                || !row.TryGetProperty("suggested_cost", out var cost) || cost.ValueKind != JsonValueKind.Number
+                || !cost.TryGetInt32(out var price) || price is not (0 or 50)
+                || !row.TryGetProperty("can_approve", out var can) || can.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                || Str(row, "state") is not ("pending" or "approved" or "denied" or "expired")
+                || ParseTime(Str(row, "expires_at")) is not { } expiry
+                || Str(row, "device_name") is not { Length: > 0 and <= 64 } name || name.Any(char.IsControl))
+                return null;
+            result.Add(new(n, Str(row, "state")!, expiry, name, price, strict && can.ValueKind == JsonValueKind.True));
+        }
+        return new(strict, result);
+    }
+
+    public static bool EnrollmentDecisionConfirmed(string? json, int requestId, bool approve)
+    {
+        if (!TryRoot(json, out var root) || requestId <= 0 || !root.TryGetProperty(approve ? "approved" : "denied", out var ok)
+            || ok.ValueKind != JsonValueKind.True || !root.TryGetProperty("request_id", out var id)
+            || id.ValueKind != JsonValueKind.Number || !id.TryGetInt32(out var n) || n != requestId) return false;
+        return !approve || root.TryGetProperty("device_id", out var device) && device.ValueKind == JsonValueKind.Number
+            && device.TryGetInt32(out var did) && did > 0;
+    }
+
+    public static string? EnrollmentReason(string? json)
+        => TryRoot(json, out var root) ? Str(root, "code") switch
+        {
+            "enrollment_price_changed" => "enrollment_price_changed",
+            "device_limit_reached" => "device_limit_reached",
+            "enrollment_expired" => "enrollment_expired",
+            "enrollment_denied" => "enrollment_denied",
+            _ => null
+        } : null;
+
+    /// <summary>Only an explicit primary-upgrade action may use this result. Never infer a manager from a base token.</summary>
+    public static string? ExistingManagerProof(string? feedUrl, string? devicesJson)
+    {
+        if (!TermitusClientIdentity.IsFeed(feedUrl)) return null;
+        var rows = ParseDevices(devicesJson);
+        var own = rows?.Where(d => d.IsThis).ToList();
+        if (own is not { Count: 1 } || !own[0].CanManage || !own[0].IsActive) return null;
+        return new Uri(feedUrl!).AbsolutePath.Split('/')[^1];
+    }
+
+    public static bool SameManagerBearer(string? expectedUrl, string? receivedUrl)
+        => TermitusClientIdentity.IsFeed(expectedUrl) && TermitusClientIdentity.IsFeed(receivedUrl)
+            && new Uri(expectedUrl!).GetLeftPart(UriPartial.Path) == new Uri(receivedUrl!).GetLeftPart(UriPartial.Path);
 
     public static TermitusReferrals? ParseReferrals(string? json)
     {
@@ -316,11 +381,26 @@ public static class TermitusAccountApi
         }
         var res = await TermitusHttp.SendAsync(method, url, body == null ? null : JsonSerializer.Serialize(body), socksPort, RequestTimeout, ct);
         Logging.SaveLog($"{_tag}: {method.Method} {segments[0]}{(segments.Length > 1 ? "/…" : string.Empty)} -> {res.Status?.ToString(CultureInfo.InvariantCulture) ?? "no answer"}");
-        return Interpret(res.Status, res.Body);
+        var interpreted = Interpret(res.Status, res.Body);
+        // Request decisions need their fixed error code (price changed / expired),
+        // never the raw detail or an automatic retry of a financial POST.
+        return segments is ["devices", "requests", ..] ? interpreted with { Body = res.Body } : interpreted;
     }
 
     public static Task<TermitusAcctResult> GetDevicesAsync(SubItem sub, int? port, CancellationToken ct)
         => CallAsync(sub, HttpMethod.Get, ["devices"], null, port, ct);
+
+    public static Task<TermitusAcctResult> GetEnrollmentRequestsAsync(SubItem sub, int? port, CancellationToken ct)
+        => CallAsync(sub, HttpMethod.Get, ["devices", "requests"], null, port, ct);
+
+    public static Task<TermitusAcctResult> ApproveEnrollmentAsync(SubItem sub, int id, int maxCost, string deviceName, int? port, CancellationToken ct)
+        => id <= 0 || maxCost is not (0 or 50) || string.IsNullOrWhiteSpace(deviceName) || deviceName.Length > 64 || deviceName.Any(char.IsControl)
+            ? Task.FromResult(new TermitusAcctResult(TermitusAcctKind.Error))
+            : CallAsync(sub, HttpMethod.Post, ["devices", "requests", id.ToString(CultureInfo.InvariantCulture), "approve"], new { max_cost = maxCost, device_name = deviceName }, port, ct);
+
+    public static Task<TermitusAcctResult> DenyEnrollmentAsync(SubItem sub, int id, int? port, CancellationToken ct)
+        => id <= 0 ? Task.FromResult(new TermitusAcctResult(TermitusAcctKind.Error))
+            : CallAsync(sub, HttpMethod.Post, ["devices", "requests", id.ToString(CultureInfo.InvariantCulture), "deny"], null, port, ct);
 
     public static Task<TermitusAcctResult> RenameAsync(SubItem sub, int id, string name, int? port, CancellationToken ct)
         => CallAsync(sub, HttpMethod.Patch, ["devices", id.ToString(CultureInfo.InvariantCulture)], new { name }, port, ct);

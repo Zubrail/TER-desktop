@@ -599,6 +599,9 @@ public static class TermitusAccount
         // 1) subscription headers
         using (var resp = await SendAsync(url, ua, extra, "*/*", socksPort, ct))
         {
+            // 202 is a request envelope, not subscription headers or authentication failure.
+            if (resp != null && await TermitusEnrollment.ReadAsync(url, resp, ct) is { } enrollment)
+                return new(false, true, Preparing: enrollment.Kind == TermitusEnrollmentKind.Preparing, Enrollment: enrollment);
             if (resp is { IsSuccessStatusCode: true })
             {
                 var ui = Header(resp, HeaderUserInfo);
@@ -801,7 +804,8 @@ public sealed class TermitusTelegramDto
 /// Outcome of <see cref="TermitusAccount.RefreshAsync"/>. Reached = the server answered
 /// anything over HTTP; false = no answer at all (offline, timeout, another VPN app in the way).
 /// </summary>
-public sealed record TermitusAccountRefresh(bool Updated, bool Reached, bool Preparing = false, bool IdentityConflict = false, bool DeviceLimit = false);
+public sealed record TermitusAccountRefresh(bool Updated, bool Reached, bool Preparing = false, bool IdentityConflict = false, bool DeviceLimit = false,
+    TermitusEnrollmentState? Enrollment = null);
 
 public sealed class TermitusAccountDeviceDto
 {

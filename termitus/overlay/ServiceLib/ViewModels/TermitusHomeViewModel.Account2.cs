@@ -18,7 +18,7 @@ public sealed record TermitusAcctPayRow(string What, string Amount, string Capti
 /// </summary>
 public partial class TermitusHomeViewModel
 {
-    private enum Acct2Sheet { None, Rename, Remove, InvitePay, NoFunds, Qr, Rotate, RotateDone, Friend }
+    private enum Acct2Sheet { None, Rename, Remove, InvitePay, NoFunds, Qr, Rotate, RotateDone, Friend, EnrollmentApprove, EnrollmentDeny }
 
     private const int PaymentsShown = 10;
 
@@ -217,6 +217,7 @@ public partial class TermitusHomeViewModel
                 Acct2Reset();
                 return;
             }
+            BindEnrollmentOwner(sub);
             int? port = _connected ? AppManager.Instance.GetLocalPort(EInboundProtocol.socks) : null;
             var first = !Acct2Manager;
             if (first)
@@ -227,6 +228,7 @@ public partial class TermitusHomeViewModel
             var dev = await TermitusAccountApi.GetDevicesAsync(sub, port, CancellationToken.None);
             if (dev.Kind == TermitusAcctKind.NotManager)
             {
+                ResetEnrollmentRequests();
                 OnUi(() =>
                 {
                     Acct2Guest = true;
@@ -270,6 +272,7 @@ public partial class TermitusHomeViewModel
                 Acct2Manager = true;
             });
             RebuildAcctDevices();
+            await LoadEnrollmentRequestsAsync(sub, dev.Body);
             if (refs != null)
             {
                 ApplyReferrals(refs);
@@ -302,6 +305,7 @@ public partial class TermitusHomeViewModel
     /// <summary>Logged out / no subscription: forget everything shown (nothing stale for the next account).</summary>
     private void Acct2Reset()
     {
+        ResetEnrollmentRequests();
         _acctDevices = [];
         _acctPayments = [];
         _acctMenuId = null;
@@ -419,6 +423,7 @@ public partial class TermitusHomeViewModel
         AcctSheetRotate = _acctSheet == Acct2Sheet.Rotate;
         AcctSheetRotateDone = _acctSheet == Acct2Sheet.RotateDone;
         AcctSheetFriend = _acctSheet == Acct2Sheet.Friend;
+        AcctSheetEnrollment = _acctSheet is Acct2Sheet.EnrollmentApprove or Acct2Sheet.EnrollmentDeny;
         AcctSheetCloseOnly = _acctSheet is Acct2Sheet.Qr or Acct2Sheet.RotateDone or Acct2Sheet.Friend;
     }
 
@@ -467,6 +472,10 @@ public partial class TermitusHomeViewModel
                 break;
             case Acct2Sheet.Rotate:
                 await AcctRotateAsync();
+                break;
+            case Acct2Sheet.EnrollmentApprove:
+            case Acct2Sheet.EnrollmentDeny:
+                await DecideEnrollmentAsync();
                 break;
             default:
                 OnUi(CloseAcctSheet);

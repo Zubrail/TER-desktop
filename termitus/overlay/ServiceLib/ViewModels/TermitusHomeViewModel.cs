@@ -376,6 +376,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         InitUpdate();
         InitTun();
         InitAccount2();
+        InitEnrollment();
         InitTrial();
         // 0.5: «Продлить» opens the in-app pay sheet (plans + methods + offer). When the backend has no
         // payment API yet, the sheet itself says "оплата пока в Telegram-боте" with the bot button.
@@ -635,6 +636,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
     private async Task ToggleConnectAsync()
     {
+        if (_enrollmentPendingCts != null) { CancelEnrollmentPending(); return; }
         if (_busy || IsServerRefreshing)
         {
             return;
@@ -1466,6 +1468,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
     private async Task ImportSubscriptionAsync()
     {
+        CancelEnrollmentPending();
         if (_busy)
         {
             return;
@@ -1477,7 +1480,9 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             NoticeManager.Instance.Enqueue(Loc.ImportFailed);
             return;
         }
-        await ImportUrlAsync(url);
+        CancelEnrollmentPending();
+        if (TermitusClientIdentity.IsFeed(url)) await StartEnrollmentConnectAsync(url);
+        else await ImportUrlAsync(url);
     }
 
     /// <summary>
@@ -1485,8 +1490,9 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     /// download it, then pick the fastest answering server. Never logs the URL.
     /// Returns true when servers were imported.
     /// </summary>
-    private async Task<bool> ImportUrlAsync(string url, bool fromLogin = false)
+    private async Task<bool> ImportUrlAsync(string url, bool fromLogin = false, Func<bool>? enrollmentOwner = null, bool preserveRunning = false)
     {
+        if (enrollmentOwner == null) CancelEnrollmentPending();
         if (_busy)
         {
             return false;
@@ -1496,23 +1502,42 @@ public partial class TermitusHomeViewModel : MyReactiveObject
 
         var originalIndex = _config.IndexId;
         var wasConnected = _connected;
+        var replacementReloadAttempted = false;
+        var importEpoch = Interlocked.Read(ref _autoHealthEpoch);
+        bool ImportOwnerIsCurrent() => Interlocked.Read(ref _autoHealthEpoch) == importEpoch && (enrollmentOwner?.Invoke() ?? true);
         try
         {
             // Refresh only the requested feed. Existing profiles cannot prove that
             // this new account imported successfully, and must stay connected.
+            using var enrollmentCapture = TermitusEnrollment.BeginCapture(url, isCurrentOwner: ImportOwnerIsCurrent);
             var target = await TermitusTargetImport.StageAsync(_config, url, _connected,
                 fromLogin ? TermitusLogin.EmptySubscriptionRetries : [],
                 wait => Task.Delay(wait));
             if (target.Count == 0)
             {
+                if (enrollmentCapture.State is { } enrollment)
+                {
+                    ShowEnrollment(enrollment, url, originalIndex);
+                    return false;
+                }
                 NoticeManager.Instance.Enqueue(Loc.ImportNoServers);
                 OnUi(() => FirstRunStatus = Loc.ImportNoServers);
                 return false;
+            }
+            // A late response cannot select another account over a newer user choice.
+            if (!ImportOwnerIsCurrent() || _config.IndexId != originalIndex && target.All(p => p.IndexId != _config.IndexId)) return false;
+            if (preserveRunning && wasConnected && !_noConn && !_interrupted)
+            {
+                // Approval may add a new account, but is never permission to replace a working tunnel.
+                OnUi(() => { HasEnrollmentStatus = EnrollmentCanRetry = false; SubscriptionInput = string.Empty; FirstRunStatus = string.Empty; });
+                await RefreshStateAsync();
+                return true;
             }
             // Pin selection to the imported account, not the global fastest trial.
             await ConfigHandler.SetDefaultServerIndex(_config, target[0].IndexId);
             OnUi(() =>
             {
+                HasEnrollmentStatus = EnrollmentCanRetry = false;
                 SubscriptionInput = string.Empty;
                 FirstRunStatus = string.Empty;
             });
@@ -1531,6 +1556,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             }
             if (wasConnected)
             {
+                replacementReloadAttempted = true;
                 await _main.Reload();
                 await Task.Delay(500);
                 var core = CoreManager.Instance;
@@ -1545,7 +1571,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         }
         catch (Exception ex)
         {
-            if (wasConnected && originalIndex.IsNotEmpty()
+            if (wasConnected && (!preserveRunning || replacementReloadAttempted) && originalIndex.IsNotEmpty()
                 && await AppManager.Instance.GetProfileItem(originalIndex) != null)
             {
                 await ConfigHandler.SetDefaultServerIndex(_config, originalIndex);
@@ -1585,12 +1611,22 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     /// -> import the subscription URL through the normal import path. Missing endpoint
     /// (404, junk) = the feature hides itself and the link field is shown.
     /// </summary>
-    private async Task LoginWithTelegramAsync()
+    private Task LoginWithTelegramAsync() => LoginWithTelegramAsync(null);
+
+    private async Task LoginWithTelegramAsync(string? existingManagerToken)
     {
+        CancelEnrollmentPending();
         if (_busy || _loginCts != null)
         {
             return;
         }
+        // Explicit prebinding has a separate completion path: it never imports,
+        // clears local data or reloads a running core.
+        var proofOwner = existingManagerToken != null ? await CurrentSubAsync() : null;
+        var proofEpoch = _enrollmentEpoch;
+        if (existingManagerToken != null && (proofOwner == null || !Acct2Manager
+            || !await OwnsEnrollmentAsync(proofOwner, proofEpoch)
+            || new Uri(proofOwner.Url).AbsolutePath.Split('/')[^1] != existingManagerToken)) return;
         using var cts = new CancellationTokenSource();
         _loginCts = cts;
         OnUi(() =>
@@ -1601,10 +1637,15 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         TermitusPollOutcome outcome = new(TermitusPollKind.Failed);
         try
         {
-            var start = await TermitusLogin.StartAsync(cts.Token);
+            var start = await TermitusLogin.StartAsync(cts.Token, existingManagerToken: existingManagerToken);
             OnUi(() => IsLoginStarting = false);
             if (start.Kind == TermitusLoginStartKind.Unavailable)
             {
+                if (existingManagerToken != null)
+                {
+                    NoticeManager.Instance.Enqueue(Loc.EnrollmentPrimaryNotConfirmed);
+                    return;
+                }
                 _loginUnavailable = true;
                 SetFirstRunMode(link: true);
                 OnUi(() => FirstRunStatus = Loc.LoginUnavailable);
@@ -1612,6 +1653,11 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             }
             if (start.Kind == TermitusLoginStartKind.Offline || start.Session == null)
             {
+                if (existingManagerToken != null)
+                {
+                    NoticeManager.Instance.Enqueue(Loc.EnrollmentPrimaryNotConfirmed);
+                    return;
+                }
                 OnUi(() => FirstRunStatus = Loc.LoginOffline);
                 return;
             }
@@ -1657,6 +1703,17 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             _loginCts = null;
             _loginBotUrl = null;
             OnUi(() => IsLoginStarting = false);
+        }
+
+        if (existingManagerToken != null)
+        {
+            if (proofOwner == null || !await OwnsEnrollmentAsync(proofOwner, proofEpoch)) return;
+            var confirmed = outcome.Kind == TermitusPollKind.Ok
+                && TermitusAccountApi.SameManagerBearer(proofOwner.Url, outcome.SubscriptionUrl);
+            SetFirstRunMode(link: false);
+            NoticeManager.Instance.Enqueue(confirmed ? Loc.EnrollmentPrimaryConfirmed : Loc.EnrollmentPrimaryNotConfirmed);
+            if (confirmed) await Acct2LoadAsync(force: true);
+            return;
         }
 
         if (outcome.Kind == TermitusPollKind.Ok && outcome.SubscriptionUrl is { } url)
@@ -1872,7 +1929,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
             // No connection is shown on the page itself (calm, with «Повторить»), not as a toast.
             if (!res.Updated && res.Reached && manual)
             {
-                NoticeManager.Instance.Enqueue(res.DeviceLimit ? Loc.DeviceLimitReached : res.IdentityConflict ? Loc.ClientIdentityConflict : res.Preparing ? Loc.SubscriptionPreparing : Loc.RefreshFailed);
+                NoticeManager.Instance.Enqueue(res.Enrollment?.Message(Loc.En) ?? (res.DeviceLimit ? Loc.DeviceLimitReached : res.IdentityConflict ? Loc.ClientIdentityConflict : res.Preparing ? Loc.SubscriptionPreparing : Loc.RefreshFailed));
             }
         }
         catch (Exception ex)
@@ -2040,6 +2097,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
     /// </summary>
     private async Task LogoutAsync()
     {
+        CancelEnrollmentPending();
         // The supported upstream importer cannot cancel a download already in
         // flight. Keep explicit logout available after Cancel has finished, so
         // stale imports cannot recreate credential rows after logout deletes them.
@@ -2164,6 +2222,7 @@ public partial class TermitusHomeViewModel : MyReactiveObject
         }
         try
         {
+            await EnrollmentAccountTickAsync(); // Existing lifecycle timer, pending GET only while Account is open.
             var pageOpen = ShowSupport && UiActive;
             var every = _supportAvail is TermitusSupportAvailability.Unavailable or TermitusSupportAvailability.Guest
                 ? (pageOpen ? SupportBackgroundEvery : SupportMissingEvery)

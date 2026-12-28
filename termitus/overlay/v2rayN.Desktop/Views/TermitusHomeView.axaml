@@ -557,8 +557,8 @@
             <!-- 0.6.5: banners and the connect screen share ONE vertical flow (banner first, then the screen, which scrolls when the
                  window is low), so the expiry banner can never be drawn on top of the power button. -->
             <Grid RowDefinitions="Auto,*,Auto">
+            <StackPanel Grid.Row="0">
             <Border
-                Grid.Row="0"
                 MaxWidth="560"
                 Margin="24,20,24,0"
                 Padding="18,12"
@@ -580,6 +580,14 @@
                         ToolTip.Tip="{Binding Loc.TipRenew}" />
                 </Grid>
             </Border>
+            <Border MaxWidth="560" Margin="24,12,24,0" Padding="16,12" Classes="term-banner" IsVisible="{Binding HasEnrollmentStatus}">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="term-hint" Text="{Binding EnrollmentStatus}" TextWrapping="Wrap" />
+                    <Button HorizontalAlignment="Left" Classes="term-secondary" Command="{Binding EnrollmentRetryCmd}" Content="{Binding Loc.Retry}" IsVisible="{Binding EnrollmentCanRetry}" IsEnabled="{Binding !IsBusy}" />
+                    <Button Classes="term-text" HorizontalAlignment="Left" Command="{Binding EnrollmentCancelCmd}" Content="{Binding Loc.Cancel}" IsVisible="{Binding EnrollmentWaiting}" />
+                </StackPanel>
+            </Border>
+            </StackPanel>
             <ScrollViewer Grid.Row="1" VerticalContentAlignment="Bottom" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" IsVisible="{Binding !ShowFirstRun}">
             <StackPanel x:Name="homeDashboard"
                 Margin="24,24,24,24"
@@ -925,7 +933,7 @@
                     <Button
                         Classes="term-primary term-big"
                         Command="{Binding ImportSubscriptionCmd}"
-                        Content="{Binding Loc.ImportButton}"
+                        Content="{Binding SubscriptionActionText}"
                         IsEnabled="{Binding !IsBusy}" />
                     <!-- 0.6.5: free trial from the app (consent + button; a refusal shows the server's text and the bot) -->
                     <StackPanel IsVisible="{Binding TrialAvailable}" Spacing="0">
@@ -961,6 +969,8 @@
                     </StackPanel>
 
                     <TextBlock FontSize="13" Foreground="{DynamicResource TermMuted}" Text="{Binding FirstRunStatus}" TextWrapping="Wrap" />
+                    <Button Classes="term-secondary" HorizontalAlignment="Left" Command="{Binding EnrollmentRetryCmd}" Content="{Binding Loc.Retry}" IsVisible="{Binding EnrollmentCanRetry}" IsEnabled="{Binding !IsBusy}" />
+                    <Button Classes="term-text" HorizontalAlignment="Left" Command="{Binding EnrollmentCancelCmd}" Content="{Binding Loc.Cancel}" IsVisible="{Binding EnrollmentWaiting}" />
                     <Button
                         HorizontalAlignment="Center"
                         Classes="term-text"
@@ -1678,6 +1688,35 @@
                         <Border Padding="18,14,18,16" Classes="term-card">
                             <StackPanel>
                                 <TextBlock Classes="term-hint" Margin="0,0,0,4" Text="{Binding Loc.AcctDevicesHint}" />
+                                <StackPanel IsVisible="{Binding AcctCanConfirmPrimary}" Spacing="6" Margin="0,8,0,10">
+                                    <TextBlock Classes="term-hint" Text="{Binding Loc.EnrollmentPrimaryHint}" TextWrapping="Wrap" />
+                                    <Button HorizontalAlignment="Left" Classes="term-secondary" Command="{Binding AcctConfirmPrimaryCmd}" Content="{Binding Loc.EnrollmentConfirmPrimary}" IsEnabled="{Binding !IsBusy}" />
+                                </StackPanel>
+                                <StackPanel IsVisible="{Binding AcctStrictAdmission}" Spacing="8" Margin="0,12,0,12">
+                                    <TextBlock Classes="term-row-title" Text="{Binding Loc.EnrollmentRequestsTitle}" />
+                                    <TextBlock Classes="term-hint" IsVisible="{Binding AcctEnrollmentLoading}" Text="{Binding Loc.EnrollmentLoading}" />
+                                    <TextBlock Classes="term-hint" IsVisible="{Binding AcctEnrollmentError}" Text="{Binding Loc.EnrollmentLoadError}" TextWrapping="Wrap" />
+                                    <TextBlock Classes="term-hint" IsVisible="{Binding AcctEnrollmentEmpty}" Text="{Binding Loc.EnrollmentEmpty}" />
+                                    <ItemsControl ItemsSource="{Binding AcctEnrollmentRequests}">
+                                        <ItemsControl.IsEnabled>
+                                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                                <Binding Path="!AcctEnrollmentBusy" /><Binding Path="!AcctEnrollmentLoading" /><Binding Path="!AcctEnrollmentError" />
+                                            </MultiBinding>
+                                        </ItemsControl.IsEnabled>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vms:TermitusEnrollmentRow">
+                                                <StackPanel Spacing="6" Margin="0,8,0,8">
+                                                    <TextBlock Classes="term-row-title" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Classes="term-hint" Text="{Binding Cost}" />
+                                                    <WrapPanel Orientation="Horizontal">
+                                                        <Button Margin="0,0,8,0" Classes="term-primary" Content="{Binding AllowText}" IsEnabled="{Binding CanApprove}" Command="{Binding $parent[ItemsControl].((vms:TermitusHomeViewModel)DataContext).AcctEnrollmentAllowCmd}" CommandParameter="{Binding Id}" />
+                                                        <Button Classes="term-secondary" Content="{Binding $parent[ItemsControl].((vms:TermitusHomeViewModel)DataContext).Loc.EnrollmentDeny}" Command="{Binding $parent[ItemsControl].((vms:TermitusHomeViewModel)DataContext).AcctEnrollmentDenyCmd}" CommandParameter="{Binding Id}" />
+                                                    </WrapPanel>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
                                 <ItemsControl ItemsSource="{Binding AcctDevices}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vms:TermitusAcctDeviceRow">
@@ -2370,6 +2409,7 @@
                                     <TextBlock Foreground="White" IsVisible="{Binding AcctSheetBusy}" Text="{Binding Loc.AcctBusy}" />
                                 </Panel>
                             </Button>
+                            <Button Classes="term-primary" Command="{Binding AcctSheetOkCmd}" IsEnabled="{Binding !AcctSheetBusy}" IsVisible="{Binding AcctSheetEnrollment}" Content="{Binding AcctEnrollmentConfirmText}" />
                             <Button Classes="term-primary" Command="{Binding AcctSheetOkCmd}" IsEnabled="{Binding !AcctSheetBusy}" IsVisible="{Binding AcctSheetInvitePay}">
                                 <Panel>
                                     <TextBlock Foreground="{DynamicResource TermBrandInk}" IsVisible="{Binding !AcctSheetBusy}" Text="{Binding Loc.AcctInviteConfirm}" />

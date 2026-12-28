@@ -37,7 +37,7 @@ public static class TermitusTargetImport
         var profiles = await Attempt();
         foreach (var wait in retries)
         {
-            if (profiles.Count != 0) break;
+            if (profiles.Count != 0 || TermitusEnrollment.StopAutomaticRetry) break;
             await delay(wait);
             profiles = await Attempt();
         }

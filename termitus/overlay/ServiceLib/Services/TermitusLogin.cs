@@ -247,14 +247,18 @@ public static class TermitusLogin
     #region Network
 
     /// <summary>POST /app/login/start. Direct connection (first run: nothing is connected).</summary>
-    public static async Task<TermitusLoginStart> StartAsync(CancellationToken ct, string? trialCode = null, bool trialHandover = false)
+    public static async Task<TermitusLoginStart> StartAsync(CancellationToken ct, string? trialCode = null, bool trialHandover = false, string? existingManagerToken = null)
     {
         // trialCode (0.6.5): the stored trial's gift code; the bot redeems it for the Telegram account that confirms.
         var loginUrl = $"{ApiBase}/app/login/start";
         var identity = TermitusClientIdentity.IsLogin(loginUrl) ? TermitusClientIdentity.Id() : null;
         if (TermitusClientIdentity.IsLogin(loginUrl) && identity == null) return new(TermitusLoginStartKind.Unavailable);
+        // Never silently omit a requested proof: that would become a fresh allocation.
+        if (existingManagerToken != null && (!TermitusClientIdentity.IsLogin(loginUrl) || identity == null
+            || trialHandover || !string.IsNullOrEmpty(trialCode) || !Regex.IsMatch(existingManagerToken, "^[A-Za-z0-9_-]{1,128}$")))
+            return new(TermitusLoginStartKind.Unavailable);
         var proof = NewPollProof();
-        var req = new TermitusLoginStartRequest(DeviceName(Environment.MachineName), PlatformName(), trialCode.IsNullOrEmpty() ? null : trialCode, proof.Challenge, trialHandover ? true : null, identity);
+        var req = new TermitusLoginStartRequest(DeviceName(Environment.MachineName), PlatformName(), trialCode.IsNullOrEmpty() ? null : trialCode, proof.Challenge, trialHandover ? true : null, identity, existingManagerToken);
         var res = await TermitusHttp.SendAsync(HttpMethod.Post, loginUrl, JsonSerializer.Serialize(req), null, RequestTimeout, ct, allowRedirects: false);
         Logging.SaveLog($"{_tag}: start -> {res.Status?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "no answer"}");
         if (res.Status == null || res.Status >= 500 || res.Status is 408 or 429)
@@ -274,6 +278,10 @@ public static class TermitusLogin
         {
             dto = null;
         }
+        // Old servers may silently ignore an unknown request field. Never open
+        // Telegram for a proof-upgrade unless recording that proof was acknowledged.
+        if (existingManagerToken != null && dto?.ExistingManagerProof != true)
+            return new(TermitusLoginStartKind.Unavailable);
         var session = ToProtectedSession(dto, DateTimeOffset.UtcNow, proof.Verifier);
         return session == null || (trialHandover && !session.TrialHandover) ? new(TermitusLoginStartKind.Unavailable) : new(TermitusLoginStartKind.Ok, session);
     }

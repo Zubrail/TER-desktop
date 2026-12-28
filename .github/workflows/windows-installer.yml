@@ -75,6 +75,8 @@ jobs:
             sha256: '18c622ce4969950dc18545771b309f00f8d24792018c43f37132478d8b23377e'
           - version: '0.7.5'
             sha256: 'f8f317143425aaa81e7f1b1fcea416e79d34ff22b4cab7e2c10ceb97fa6b66ee'
+          - version: '0.8.5'
+            sha256: '6a8ce83daecacd20a46cd10a148262f6ff974184705b22ab8d88fa496b81e76d'
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -99,7 +101,7 @@ jobs:
           New-Item -ItemType Directory -Path $base | Out-Null
           Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri $uri -OutFile "$base\setup.exe"
           if ((Get-FileHash "$base\setup.exe").Hash -ne $env:SETUP_SHA) { throw 'Setup hash mismatch' }
-          $approvedOld = @{ '0.6.6' = '18c622ce4969950dc18545771b309f00f8d24792018c43f37132478d8b23377e'; '0.7.5' = 'f8f317143425aaa81e7f1b1fcea416e79d34ff22b4cab7e2c10ceb97fa6b66ee' }
+          $approvedOld = @{ '0.6.6' = '18c622ce4969950dc18545771b309f00f8d24792018c43f37132478d8b23377e'; '0.7.5' = 'f8f317143425aaa81e7f1b1fcea416e79d34ff22b4cab7e2c10ceb97fa6b66ee'; '0.8.5' = '6a8ce83daecacd20a46cd10a148262f6ff974184705b22ab8d88fa496b81e76d' }
           if (!$approvedOld.ContainsKey($env:OLD_VERSION) -or $approvedOld[$env:OLD_VERSION] -cne $env:OLD_SHA) { throw 'Unapproved old public baseline' }
           $oldUri = [Uri]("https://termitus.online/app/TER-{0}-win-x64.zip" -f $env:OLD_VERSION)
           Invoke-WebRequest -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0 -Uri $oldUri -OutFile "$base\old.zip"

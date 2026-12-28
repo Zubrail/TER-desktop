@@ -787,3 +787,128 @@ if 'TermitusClientIdentity.ReportDeviceLimit(url, terResponse)' not in s:
     s = s.replace(a, b)
 p.write_text(s)
 PY
+
+# Explicit enrollment JSON must never be treated as subscription profiles or success headers.
+python3 - "$DLS" "$ROOT/ServiceLib/Handler/SubscriptionHandler.cs" <<'PYENROLLMENT'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1]);s=p.read_text()
+a='            TermitusClientIdentity.ReportDeviceLimit(url, terResponse);'
+b=a+'\n            await TermitusEnrollment.ThrowIfBlockedAsync(url, terResponse, linkedCts.Token);'
+if 'await TermitusEnrollment.ThrowIfBlockedAsync' not in s:
+    assert s.count(a)==1,'Unknown enrollment HTTP response boundary'
+    s=s.replace(a,b)
+p.write_text(s)
+p=pathlib.Path(sys.argv[2]);s=p.read_text()
+a='                var result = await DownloadAllSubscriptions(config, item, blProxy, downloadHandle);'
+b='''                using var terEnrollment = TermitusEnrollment.BeginCapture(item.Url, item.Id);
+                var result = await DownloadAllSubscriptions(config, item, blProxy, downloadHandle);
+                if (terEnrollment.State is { Terminal: true })
+                {
+                    // A terminal request is not permission to log out or drop cached profiles.
+                    // Stop only this feed's automatic retries; an explicit user refresh remains available.
+                    item.AutoUpdateInterval = 0;
+                    await ConfigHandler.AddSubItem(config, item);
+                }'''
+if 'using var terEnrollment = TermitusEnrollment.BeginCapture(item.Url, item.Id);' not in s:
+    assert s.count(a)==1,'Unknown enrollment subscription boundary'
+    s=s.replace(a,b)
+p.write_text(s)
+PYENROLLMENT
+
+# Only validated device-feed handoffs stage parsed rows, then atomically move rows and URL.
+python3 - "$ROOT/ServiceLib/Handler/ConfigHandler.cs" "$ROOT/ServiceLib/Helper/SqliteHelper.cs" <<'PYHANDOFF'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1]);s=p.read_text()
+a=s.index('    public static async Task<int> AddBatchServers(Config config, string strData, string subid, bool isSub)')
+b=s.index('    #endregion Batch add servers',a)
+m=s[a:b]
+if 'var terHandoff = isSub' not in m:
+    old='        ProfileItem? activeProfile = null;'
+    new=old+'\n        var terTargetSubid = subid;\n        var terOriginalIndex = config.IndexId;\n        var terHandoff = isSub ? await TermitusEnrollment.HandoffForAsync(subid) : null;'
+    assert m.count(old)==1;m=m.replace(old,new)
+    old='\n            await RemoveServersViaSubid(config, subid, true);'
+    new='''
+            if (terHandoff == null) await RemoveServersViaSubid(config, subid, true);
+            else subid = Utils.GetGuid(false); // Local staging group, never another Device/installation.'''
+    assert m.count(old)==1;m=m.replace(old,new)
+    old='        replacementCompleted = counter > 0;'
+    new='''        if (counter > 0 && terHandoff != null)
+            await SQLiteHelper.Instance.CommitSubscriptionHandoffAsync(terTargetSubid, terHandoff.SourceUrl, terHandoff.TargetUrl, subid, terHandoff.CanCommit);
+        replacementCompleted = counter > 0;'''
+    assert m.count(old)==1;m=m.replace(old,new)
+    old='''            // TER: preserve working subscription after malformed/failed replacement.
+            if (!replacementCompleted && lstOriSub != null)
+            {
+                await RemoveServersViaSubid(config, subid, true);
+                await SQLiteHelper.Instance.InsertAllAsync(lstOriSub);
+                if (activeProfile != null) config.IndexId = activeProfile.IndexId;
+                await SaveConfig(config);
+            }'''
+    new='''            if (terHandoff != null)
+            {
+                if (!replacementCompleted)
+                {
+                    var stagedRows = await AppManager.Instance.ProfileItems(subid);
+                    var selectedStaged = stagedRows.Any(p => p.IndexId == config.IndexId);
+                    await RemoveServersViaSubid(config, subid, true);
+                    if (selectedStaged) { config.IndexId = terOriginalIndex; await SaveConfig(config); }
+                }
+                subid = terTargetSubid;
+            }
+            else
+            {
+'''+old+'''
+            }'''
+    assert m.count(old)==1;m=m.replace(old,new)
+    old='\n        if (activeProfile != null)'
+    new='\n        if (activeProfile != null && (terHandoff == null || config.IndexId == terOriginalIndex))'
+    assert m.count(old)==1;m=m.replace(old,new)
+    s=s[:a]+m+s[b:]
+p.write_text(s)
+p=pathlib.Path(sys.argv[2]);s=p.read_text()
+old='    public async Task DisposeDbConnectionAsync()'
+new='''    public Task CommitSubscriptionHandoffAsync(string subId, string expectedUrl, string targetUrl, string stagedSubId, Func<bool>? canCommit = null)
+        => ServiceLib.Services.TermitusSubscriptionHandoff.CommitAsync(_dbAsync, subId, expectedUrl, targetUrl, stagedSubId, canCommit);
+
+'''+old
+if 'public Task CommitSubscriptionHandoffAsync' not in s:
+    assert s.count(old)==1;s=s.replace(old,new)
+p.write_text(s)
+PYHANDOFF
+
+# A handoff's temporary group must use the original parser policy, without creating a subscription row.
+python3 - "$ROOT/ServiceLib/Handler/ConfigHandler.cs" <<'PYIMPORTPOLICY'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1]);s=p.read_text()
+if 'SubItem? terImportPolicy = null' not in s:
+    a=s.index('    public static async Task<int> AddBatchServers(Config config, string strData, string subid, bool isSub)')
+    b=s.index('    #endregion Batch add servers',a);m=s[a:b]
+    old='        var terHandoff = isSub ? await TermitusEnrollment.HandoffForAsync(subid) : null;'
+    assert m.count(old)==1;m=m.replace(old,old+'\n        SubItem? terImportPolicy = null;')
+    old='            else subid = Utils.GetGuid(false); // Local staging group, never another Device/installation.'
+    new="""            else
+            {
+                var originalPolicy = await AppManager.Instance.GetSubItem(terTargetSubid)
+                    ?? throw new InvalidOperationException("Subscription handoff owner changed");
+                subid = Utils.GetGuid(false);
+                terImportPolicy = TermitusSubscriptionHandoff.CreateImportPolicy(originalPolicy, subid);
+            }"""
+    assert m.count(old)==1;m=m.replace(old,new)
+    for name,count in [('AddBatchServersCommon',3),('AddBatchServers4Custom',1)]:
+        lines=m.splitlines(True);matches=[i for i,line in enumerate(lines) if 'await '+name+'(' in line]
+        assert len(matches)==count,'Unknown import parser calls'
+        for i in matches:
+            assert 'subid, isSub);' in lines[i];lines[i]=lines[i].replace('subid, isSub);','subid, isSub, terImportPolicy);')
+        m=''.join(lines)
+    s=s[:a]+m+s[b:]
+    for name in ['AddBatchServersCommon','AddBatchServers4Custom']:
+        old='private static async Task<int> '+name+'(Config config, string strData, string subid, bool isSub)'
+        assert s.count(old)==1;s=s.replace(old,old[:-1]+', SubItem? terImportPolicy = null)')
+    old='            subFilter = (await AppManager.Instance.GetSubItem(subid))?.Filter ?? "";'
+    new='            subFilter = terImportPolicy?.Filter ?? (await AppManager.Instance.GetSubItem(subid))?.Filter ?? "";'
+    assert s.count(old)==1;s=s.replace(old,new)
+    old='        var subItem = await AppManager.Instance.GetSubItem(subid);'
+    new='        var subItem = terImportPolicy ?? await AppManager.Instance.GetSubItem(subid);'
+    assert s.count(old)==1;s=s.replace(old,new)
+p.write_text(s)
+PYIMPORTPOLICY

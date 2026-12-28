@@ -17,7 +17,8 @@ public sealed record TermitusLoginStartRequest(
     [property: JsonPropertyName("trial_code"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TrialCode = null,
     [property: JsonPropertyName("poll_challenge"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PollChallenge = null,
     [property: JsonPropertyName("trial_handover"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? TrialHandover = null,
-    [property: JsonPropertyName("client_install_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClientInstallId = null);
+    [property: JsonPropertyName("client_install_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ClientInstallId = null,
+    [property: JsonPropertyName("existing_manager_token"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExistingManagerToken = null);
 
 public sealed record TermitusLoginStartResponse(
     [property: JsonPropertyName("code")] string? Code,
@@ -25,7 +26,8 @@ public sealed record TermitusLoginStartResponse(
     [property: JsonPropertyName("expires_in")] double? ExpiresIn,
     [property: JsonPropertyName("poll_interval")] double? PollInterval,
     [property: JsonPropertyName("poll_recovery")] bool PollRecovery = false,
-    [property: JsonPropertyName("trial_handover")] bool TrialHandover = false);
+    [property: JsonPropertyName("trial_handover")] bool TrialHandover = false,
+    [property: JsonPropertyName("existing_manager_proof")] bool? ExistingManagerProof = null);
 
 public sealed record TermitusLoginPollResponse(
     [property: JsonPropertyName("status")] string? Status,

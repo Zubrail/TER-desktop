@@ -44,6 +44,29 @@ public sealed partial class TermitusLocale
                                          "You confirm the sign-in in our Telegram bot — no link to copy.");
     public string LoginTelegram => S("Войти через Telegram", "Sign in with Telegram");
     public string HaveLink => S("У меня есть ссылка", "I have a link");
+    public string EnrollmentWaitCancelled => S("Ожидание отменено. Текущие подключения сохранены.", "Waiting cancelled. Existing connections are unchanged.");
+    public string EnrollmentWaitingAutomatically => S("Проверяем разрешение автоматически.", "Checking approval automatically.");
+    public string EnrollmentRequestsTitle => S("Заявки на доступ", "Access requests");
+    public string EnrollmentIncluded => S("Место включено", "Included slot");
+    public string EnrollmentCost50 => S("Стоимость сейчас: 50 ₽", "Current cost: 50 RUB");
+    public string EnrollmentAllowFree => S("Разрешить бесплатно", "Allow at no cost");
+    public string EnrollmentAllow50 => S("Разрешить за 50 ₽", "Allow for 50 RUB");
+    public string EnrollmentDeny => S("Отклонить", "Decline");
+    public string EnrollmentLoading => S("Проверяем заявки…", "Checking requests…");
+    public string EnrollmentLoadError => S("Не удалось прочитать заявки. Нажмите «Обновить».", "Could not read requests. Press Refresh.");
+    public string EnrollmentEmpty => S("Нет заявок, ожидающих разрешения.", "No requests waiting for approval.");
+    public string EnrollmentApproved => S("Доступ разрешён. На новом устройстве нажмите «Повторить».", "Access approved. Press Retry on the new device.");
+    public string EnrollmentDenied => S("Заявка отклонена.", "Request declined.");
+    public string EnrollmentExpired => S("Заявка уже завершена или её срок истёк. Обновите список.", "This request is already finished or expired. Refresh the list.");
+    public string EnrollmentPriceChanged => S("Стоимость изменилась. Проверьте обновлённый список и подтвердите заново.", "The cost changed. Check the refreshed list and confirm again.");
+    public string EnrollmentDecisionUnknown => S("Нет подтверждения результата. Обновите список заявок.", "The result is not confirmed. Refresh the request list.");
+    public string EnrollmentConfirmPrimary => S("Подтвердить привязку через Telegram", "Confirm this binding through Telegram");
+    public string EnrollmentPrimaryHint => S("Для уже существующего управляющего доступа: подтверждение не создаёт ещё одно место.", "For existing managing access: confirmation does not create another slot.");
+    public string EnrollmentPrimaryConfirmed => S("Привязка подтверждена. Текущее подключение сохранено.", "Binding confirmed. Your current connection is unchanged.");
+    public string EnrollmentPrimaryNotConfirmed => S("Привязка не подтверждена. Аккаунт и текущее подключение сохранены.", "Binding was not confirmed. Your account and current connection are unchanged.");
+    public string EnrollmentDecisionBody(string name, bool approve, int maxCost) => approve
+        ? S($"Разрешить доступ «{name}»? Максимальная стоимость: {maxCost} ₽. Если стоимость вырастет, потребуется новое подтверждение.", $"Allow access for “{name}”? Maximum cost: {maxCost} RUB. A higher cost requires another confirmation.")
+        : S($"Отклонить заявку «{name}»? Остальные подключения сохранятся.", $"Decline the request from “{name}”? Other connections stay unchanged.");
     public string LoginStarting => S("Открываем Telegram…", "Opening Telegram…");
     public string LoginWaiting => S("Подтвердите вход в Telegram…", "Confirm the sign-in in Telegram…");
     public string LoginWaitingHint => S("Мы открыли бот TER. Нажмите там «Подтвердить» — приложение подключится само.",
